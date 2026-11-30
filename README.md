@@ -1,9 +1,6 @@
 # TOP1 Karting
 
-Aplikacja do zbierania i analizy danych sesji TOP1 Karting. Instrukcja wdrożenia znajduje się w pliku `10-instrukcja-wdrozenia.md`.
+- [Live timing](live-timing/README.md) — kolektor, model i dashboard Streamlit.
+- [Analiza offline endurance](offline-endurance/README.md) — aplikacja desktopowa do analizy po wyścigu. Pakiet Windows jest budowany w zakładce Actions.
 
-Dashboard Streamlit: `top1-dashboard/app.py`. Dane lokalne, hasła i klucze nie należą do repozytorium.
-
-## Analiza offline endurance
-
-Osobna aplikacja desktopowa do analizy po wyścigu znajduje się w katalogu [offline-endurance](offline-endurance/README.md). Pakiet Windows jest budowany automatycznie w zakładce Actions.
+Dane lokalne, hasła i klucze nie należą do repozytorium.
