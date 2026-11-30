@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+.venv/
+top1-dane/
+*.sqlite*
+*.db
+*.log
+.env
+.env.*
+**/.streamlit/secrets.toml
+*credential*.xml
+metadata.json

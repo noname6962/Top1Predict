@@ -1,0 +1,1 @@
+"""Local RaceFacer collection service."""
