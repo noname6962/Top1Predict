@@ -1,0 +1,13 @@
+.deps/
+.venv/
+__pycache__/
+.pytest_cache/
+*.py[cod]
+*.db
+*.db-journal
+*.sqlite*
+*.top1db
+build/
+dist/
+dist-poprawki/
+dist-stinty/

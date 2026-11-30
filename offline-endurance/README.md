@@ -1,0 +1,58 @@
+# TOP1 — analiza offline endurance
+
+Osobna aplikacja desktopowa do analizy po wyścigu. Dane i pliki MHT pozostają lokalnie. Klasyczne wyścigi offline nie są jeszcze obsługiwane.
+
+Kod aplikacji znajduje się w katalogu `offline-endurance` repozytorium. Gotowy pakiet Windows jest budowany przez GitHub Actions: na stronie **Actions** wybierz ostatnie zakończone powodzeniem uruchomienie „Offline endurance - testy i pakiet Windows”, a następnie pobierz artefakt `TOP1-Offline-Windows`. Artefakty są przechowywane przez 90 dni; pobranie może wymagać zalogowania do GitHuba.
+
+## Uruchomienie na Windows
+
+Po pobraniu artefaktu ZIP rozpakuj go i uruchom `TOP1-Offline.exe`. Plik EXE oraz podkatalog `_internal` muszą pozostać razem. Ten wariant nie wymaga zainstalowanego Pythona ani internetu. W lokalnym katalogu użytym do prac nad aplikacją poprzedni pakiet znajduje się też w `dist-stinty\TOP1-Offline\TOP1-Offline.exe`.
+
+### Uruchomienie ze źródeł
+
+Wymagany jest Python 3.12 w wersji 64-bitowej. W tym katalogu uruchom `uruchom.bat` lub w terminalu:
+
+```powershell
+python app.py
+```
+
+Jeśli zależności nie są jeszcze zainstalowane, jednorazowo wykonaj (wymaga internetu tylko podczas instalacji):
+
+```powershell
+python -m pip install --target .deps -r requirements.txt
+```
+
+Można zamiast tego utworzyć środowisko wirtualne i zainstalować pakiety w nim. Po zainstalowaniu aplikacja działa bez internetu. Zależności w `.deps` nie są częścią repozytorium.
+
+## Obsługa
+
+1. Zostaw włączony tryb Endurance i wpisz nazwę wydarzenia.
+2. Wpisz lub wklej do tabeli nazwy, numery zespołów i gokarty z ostatnich stintów. Numery zespołów wyznaczają kolejność zmian.
+3. Wpisz lub wklej w kolejności gokarty wszystkich stintów jednego zespołu. Ostatni gokart identyfikuje zespół.
+4. Przeciągnij pliki `.mht`/`.mhtml` lub wybierz je przyciskiem, a następnie sprawdź przypisanie plików do zespołów.
+5. Sprawdź przypisane gokarty, ostrzeżenia i okrążenia. Progi postoju i zmiany można zmienić; korekty tabel są zapisywane. W kolumnie „Typ” dostępne są `normal`, `start`, `pit`, `change`, `suspicious`. Wpisanie numeru stintu w okrążeniu ustawia ten numer od wybranego okrążenia aż do kolejnej zmiany lub korekty.
+6. Otwórz wyniki i zapisz wydarzenie przyciskiem **Zapisz**. Plik `.top1db` jest lokalną bazą SQLite i zawiera również oryginalne pliki MHT. Przycisk **Otwórz wydarzenie** przywraca dane i korekty.
+
+Kliknięcie nagłówka kolumny sortuje tabelę, a kolejne kliknięcie odwraca kierunek. Liczby i czasy są sortowane liczbowo. Tabela kolejnych gokartów pozostaje w porządku stintów, ponieważ kolejność wierszy stanowi dane wejściowe.
+
+Analiza dla niepełnego zestawu plików jest częściowa. Zmiany i pit stopy są kandydatami ustalonymi na podstawie czasów — przed interpretacją wyników trzeba zweryfikować ostrzeżenia i granice stintów. W porównaniu tempa pomijane są start, pit stop, zmiana i okrążenia podejrzane. Przypisania nieznane są pozostawiane puste.
+
+Błędne czasy sektorów, np. po zmianie kierowców, pojawiają się w części informacyjnej: pełny czas okrążenia pozostaje w analizie. Mniejsza liczba okrążeń zespołu może wynikać ze zdublowania i nie jest traktowana jako błąd. Aplikacja nie wymaga określonej liczby pit stopów; ich wykrywanie służy wyłączeniu odpowiednich okrążeń z porównania tempa.
+
+Zmiana kierowcy widoczna między okrążeniami jest traktowana jako granica kolejnego stintu także wtedy, gdy czas zmiany nie mieści się w typowym zakresie. Takie przypadki są oznaczone do sprawdzenia. Wcześniej zapisane wydarzenia są ponownie przeliczane po otwarciu; zapisane ręczne korekty pozostają aktywne.
+
+## Rozwój i testy
+
+```powershell
+python -m pip install --target .deps -r requirements-dev.txt
+python run_tests.py
+```
+
+Aby ponownie zbudować pakiet Windows po zmianach w kodzie:
+
+```powershell
+$env:PYTHONPATH = (Resolve-Path .deps).Path
+python -m PyInstaller --noconfirm TOP1-Offline.spec
+```
+
+`analysis_core` jest niezależnym od GUI modułem obliczeniowym, a `racefacer_import` jest adapterem formatu MHT. Repozytorium nie zawiera kodu aplikacji live, dlatego podłączenie jej do wspólnego silnika wymaga dostępu do tego kodu i nie zostało jeszcze wykonane. Szczegóły architektury i reguł znajdują się w `PLAN_TECHNICZNY_OFFLINE_ENDURANCE.md`.
