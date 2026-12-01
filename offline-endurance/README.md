@@ -4,6 +4,21 @@ Osobna aplikacja desktopowa do analizy po wyścigu. Dane i pliki MHT pozostają 
 
 Kod aplikacji znajduje się w katalogu `offline-endurance` repozytorium. Gotowy pakiet Windows jest budowany przez GitHub Actions: na stronie **Actions** wybierz ostatnie zakończone powodzeniem uruchomienie „Offline endurance - testy i pakiet Windows”, a następnie pobierz artefakt `TOP1-Offline-Windows`. Artefakty są przechowywane przez 90 dni; pobranie może wymagać zalogowania do GitHuba.
 
+## Wydanie offline 0.5.1
+
+
+W **Stinty → Balast 100 kg** odznacz **Uwzględniaj balast 100 kg w analizie tego wyścigu**, aby obliczyć tempo kierowców i gokartów bez korekty masy. Wszystkie zakwalifikowane stinty uczestniczą w obliczeniach. Nadal można sprawdzić kandydatów i ręcznie wskazać stint. Kliknij **Zapisz**, aby zachować ustawienie dla tego wydarzenia. Domyślnie korekta jest włączona.
+
+- **Stinty → Balast 100 kg** pokazuje dla każdego zespołu, który stint najlepiej pasuje do przejazdu o 10 kg cięższego, drugi możliwy stint oraz różnicę między nimi. Skrót jest też na pulpicie.
+- Aby wpisać potwierdzony stint, wybierz jego numer w kolumnie **Wybór 100 kg**. Pozostałe stinty zespołu otrzymują klasę 90 kg. Rankingi kierowców i gokartów przeliczają się po zmianie. **Zapisz** zachowuje wybór, a **Automatycznie** przywraca oszacowanie z tempa.
+- W widoku **Stinty · skorygowane** kolumna **Wpływ balastu** pokazuje korektę w sekundach na okrążenie. Przy wskazaniu automatycznym jej wielkość zależy od tego, na ile dany stint pasuje do klasy 100 kg.
+
+- **Przegląd** pokazuje liczebność danych, wykres różnic tempa i okrążenia wybranego stintu. Wybierz kierowców albo gokarty oraz grupę, najszybszy wynik lub konkretne odniesienie.
+- **Kliknij punkt wykresu**, aby zobaczyć jego sektory, sąsiednie pomiary, powody kwalifikacji i źródłowy plik. Na wykresie można też użyć strzałek i klawisza Enter.
+- W **Jakości danych** możesz ocenić sygnał, wyłączyć pojedyncze okrążenie z porównań lub przejść do korekty. Po zmianach kliknij **Zapisz**. Widok **Próba bez sygnału** pozwala również odnotować przeoczenie detektora.
+- W widoku **Sieć porównań** komórki pokazują liczbę odrębnych stintów danej pary kierowca–gokart. W **Jakości modelu** są podane metoda przedziałów oraz wyniki przeliczeń po pominięciu poszczególnych stintów.
+
+
 ## Uruchomienie na Windows
 
 Po pobraniu artefaktu ZIP rozpakuj go i uruchom `TOP1-Offline.exe`. Plik EXE oraz podkatalog `_internal` muszą pozostać razem. Ten wariant nie wymaga zainstalowanego Pythona ani internetu. Po samodzielnym zbudowaniu pakiet znajduje się w `dist\TOP1-Offline\TOP1-Offline.exe`.
@@ -35,9 +50,9 @@ Można zamiast tego utworzyć środowisko wirtualne i zainstalować pakiety w ni
 
 W kroku kontroli zakładka **Warunki i synchronizacja** pozwala wpisać korektę czasu startu zespołów, wybrać szerokość okna porównania, pominąć pierwsze okrążenie po zmianie oraz oznaczyć okresy zdarzeń do opisu albo wyłączenia. W zakładce **Wykluczenia stintów** można wyłączyć pojedynczy stint i ponownie przeliczyć wynik. Wszystkie te ustawienia są zapisywane z wydarzeniem.
 
-W wynikach sidebar dzieli widoki na **Kierowców**, **Gokarty** i **Inne**. Każdy widok ma opis i przycisk objaśniający wskaźniki. Strzałka w nagłówku tabeli otwiera filtr wartości lub zakresu liczbowego; filtry kolumn łączą się z wyszukiwaniem. W **Inne → Opcje analizy** można wykluczyć zespoły lub kierowców i przeliczyć wyniki. Wykluczenie nazwiska obejmuje wszystkie jego wystąpienia, również w innych zespołach; oryginalne dane pozostają bez zmian, a ustawienia zapisują się w wydarzeniu.
+W wynikach menu boczne grupuje widoki według kierowców, gokartów, stintów i historii. Strzałka w nagłówku tabeli otwiera filtr wartości lub zakresu liczbowego. Filtry kolumn łączą się z wyszukiwaniem. W **Inne → Opcje analizy** można wykluczyć zespoły lub kierowców i przeliczyć wyniki. Wykluczenie nazwiska obejmuje wszystkie jego wystąpienia, również w innych zespołach. Ustawienia zapisują się w wydarzeniu.
 
-Widoki **Kierowcy · skorygowane**, **Gokarty · skorygowane** i **Stinty · skorygowane** pokazują szacunki z uwzględnieniem wspólnego tempa, kierowcy i gokarta. W tabelach kierowców i gokartów punktem odniesienia jest domyślnie najlepszy dostępny wynik. Prawy przycisk myszy na wierszu pozwala wybrać inny punkt odniesienia; ujemna wartość oznacza wtedy szybsze tempo względem wybranego uczestnika. Przedziały są orientacyjne i nie obejmują wszystkich nieznanych czynników. Zakładki **Wspólne tempo**, **Porównania stintów**, **Sektory · surowe** i **Jakość modelu** pokazują kontekst, dane oraz ograniczenia. Historia analizuje zapisane wydarzenia osobno, bez zakładania, że identyczna nazwa kierowcy lub numer gokarta zawsze oznacza tę samą osobę lub pojazd. Zapisane ścieżki historii wymagają, by pliki nadal znajdowały się na tym komputerze.
+Widoki **Kierowcy · skorygowane**, **Gokarty · skorygowane** i **Stinty · skorygowane** pokazują szacunki z uwzględnieniem wspólnego tempa, kierowcy i gokarta. Wybór odniesienia zapisuje się z wydarzeniem. W przygotowanym wyścigu jest nim średnia grupy, a w pliku bez zapisanej preferencji najlepszy dostępny wynik. Prawy przycisk myszy na wierszu pozwala wybrać inny punkt odniesienia; ujemna wartość oznacza wtedy szybsze tempo względem wybranego uczestnika. Przedziały są orientacyjne i nie obejmują wszystkich nieznanych czynników. Zakładki **Wspólne tempo**, **Porównania stintów**, **Sektory · surowe** i **Jakość modelu** pokazują kontekst, dane oraz ograniczenia. Historia analizuje zapisane wydarzenia osobno, bez zakładania, że identyczna nazwa kierowcy lub numer gokarta zawsze oznacza tę samą osobę lub pojazd. Zapisane ścieżki historii wymagają, by pliki nadal znajdowały się na tym komputerze.
 
 Szczegóły metody, interpretacji i ograniczeń zawiera `DOKUMENTACJA_ANALIZY_PERFORMANCE.md`.
 

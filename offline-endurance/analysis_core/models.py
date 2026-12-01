@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
+from functools import cached_property
+import hashlib
+import json
 from typing import Optional
 
 
@@ -34,6 +37,20 @@ class Source:
     warnings: list[str] = field(default_factory=list)
     content_b64: str = ""
     information: list[str] = field(default_factory=list)
+
+    @classmethod
+    def from_dict(cls, data):
+        return cls(data.get("name", ""), data.get("team_name", ""),
+                   [Lap(**row) for row in data["laps"]], data.get("warnings", []),
+                   data.get("content_b64", ""), data.get("information", []))
+
+    @cached_property
+    def fingerprint(self):
+        # Adnotacja odnosi się do oryginalnego pomiaru także po zmianie nazwy pliku.
+        original = self.content_b64 or json.dumps(
+            [(l.number, l.driver, l.time_ms, l.sector1_ms, l.sector2_ms) for l in self.laps],
+            ensure_ascii=False, separators=(",", ":"))
+        return hashlib.sha256(original.encode("utf-8")).hexdigest()
 
 
 @dataclass
