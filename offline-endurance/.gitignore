@@ -11,3 +11,6 @@ build/
 dist/
 dist-poprawki/
 dist-stinty/
+dist-performance/
+dist-performance-aktualne/
+dist-performance-final/

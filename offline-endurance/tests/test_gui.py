@@ -128,3 +128,72 @@ def test_sorted_lap_correction_uses_lap_number(qtbot):
     assert w.lap_table.item(0, 0).text() == "11"
     w.lap_table.item(0, 5).setText("pit")
     assert w.overrides["1"]["11"]["kind"] == "pit"
+
+
+def test_advanced_options_survive_event_save_and_open(qtbot, tmp_path, monkeypatch):
+    w = Window(); qtbot.addWidget(w)
+    fill(w.teams_table, [["A", 1, 10], ["B", 2, 20]], True)
+    fill(w.sequence_table, [[30], [20]], True)
+    w.rotation = __import__("analysis_core.rotation", fromlist=["reconstruct"]).reconstruct(w.read_teams(), w.read_sequence())
+    w.update_offset_table(); w.offset_table.item(0, 1).setText("12.5")
+    w.window_minutes.setValue(3); w.exclude_after.setChecked(True)
+    fill(w.events_table, [[12, 14.5, "żółta flaga", "tak"]], True)
+    fill(w.excluded_stints_table, [["A", 1]], True)
+    w.history_paths = ["C:/zapisane/wydarzenie.top1db"]
+    path = str(tmp_path / "event.top1db"); w.save_path = path; w.save_event()
+    restored = Window(); qtbot.addWidget(restored)
+    monkeypatch.setattr("app.QFileDialog.getOpenFileName", lambda *a, **k: (path, ""))
+    restored.open_event(); options = restored.read_advanced_options()
+    assert options["offsets"]["A"] == 12.5
+    assert options["window_minutes"] == 3 and options["exclude_first_after_change"]
+    assert options["events"][0]["exclude"] and options["events"][0]["label"] == "żółta flaga"
+    assert options["excluded_stints"] == [{"team": "A", "stint": 1}]
+    assert restored.history_paths == ["C:/zapisane/wydarzenie.top1db"]
+
+
+def test_advanced_gui_displays_insufficient_data_and_raw_comparisons(qtbot):
+    w = Window(); qtbot.addWidget(w)
+    fill(w.teams_table, [["A", 1, 10], ["B", 2, 20]], True)
+    fill(w.sequence_table, [[30], [20]], True)
+    w.sources = [Source("a.mht", "A", [Lap(i, "Jan", 37000) for i in range(1, 12)])]
+    w.source_teams = ["A"]; w.refresh_review(); w.refresh_results()
+    w.start_advanced_analysis(w.read_advanced_options())
+    qtbot.waitUntil(lambda: w.advanced_result is not None, timeout=5000)
+    assert not w.advanced_result.model_available
+    assert "Model skorygowany niedostępny" in w.model_info.toPlainText()
+    assert w.match_table.rowCount() >= 1
+
+
+def test_advanced_gui_populates_model_on_connected_event(qtbot):
+    from test_performance import simulated_race
+    w = Window(); qtbot.addWidget(w)
+    w.analyzed = simulated_race()
+    opts = {"window_minutes": 5, "offsets": {}, "events": [], "exclude_first_after_change": False, "excluded_stints": []}
+    w.start_advanced_analysis(opts)
+    qtbot.waitUntil(lambda: w.advanced_result is not None, timeout=10000)
+    assert w.advanced_result.model_available
+    assert w.adjusted_driver_table.rowCount() == 10
+    assert w.adjusted_kart_table.rowCount() == 5
+    assert w.adjusted_stint_table.rowCount() == 50
+    assert "Sprawdzian na" in w.model_info.toPlainText()
+    assert "wartości ujemne" in w.advanced_status.text()
+
+
+def test_history_worker_handles_event_without_comparability(qtbot, tmp_path):
+    from dataclasses import asdict
+    from storage import save_event
+    w = Window(); qtbot.addWidget(w)
+    doc = {"event_name": "Test", "teams": [{"name": "T", "number": 1, "last_kart": 10}], "sequence": [10],
+           "sources": [{"laps": [asdict(Lap(i, "A", 37000)) for i in range(1, 11)]}], "source_teams": ["T"]}
+    path = tmp_path / "history.top1db"; save_event(path, doc)
+    w.history_paths = [str(path)]; w.start_history()
+    qtbot.waitUntil(lambda: w.history_worker is None, timeout=10000)
+    assert "Brak modelu: Test" in w.history_status.text()
+    assert w.history_table.rowCount() == 0
+
+
+def test_timeline_marks_user_events(qtbot):
+    w = Window(); qtbot.addWidget(w)
+    w.draw_trend([{"minutes": 2.5, "effect": 0}, {"minutes": 7.5, "effect": .1}], 5,
+                 [{"start_minutes": 1, "end_minutes": 4, "label": "flaga", "exclude": True}])
+    assert len(w.trend_chart.chart().series()) == 3

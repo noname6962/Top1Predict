@@ -6,7 +6,7 @@ Kod aplikacji znajduje się w katalogu `offline-endurance` repozytorium. Gotowy 
 
 ## Uruchomienie na Windows
 
-Po pobraniu artefaktu ZIP rozpakuj go i uruchom `TOP1-Offline.exe`. Plik EXE oraz podkatalog `_internal` muszą pozostać razem. Ten wariant nie wymaga zainstalowanego Pythona ani internetu. W lokalnym katalogu użytym do prac nad aplikacją poprzedni pakiet znajduje się też w `dist-stinty\TOP1-Offline\TOP1-Offline.exe`.
+Po pobraniu artefaktu ZIP rozpakuj go i uruchom `TOP1-Offline.exe`. Plik EXE oraz podkatalog `_internal` muszą pozostać razem. Ten wariant nie wymaga zainstalowanego Pythona ani internetu. Aktualny pakiet lokalny znajduje się w `dist-performance-final\TOP1-Offline\TOP1-Offline.exe`; pakiet na GitHubie odpowiada ostatniej opublikowanej wersji.
 
 ### Uruchomienie ze źródeł
 
@@ -32,6 +32,12 @@ Można zamiast tego utworzyć środowisko wirtualne i zainstalować pakiety w ni
 4. Przeciągnij pliki `.mht`/`.mhtml` lub wybierz je przyciskiem, a następnie sprawdź przypisanie plików do zespołów.
 5. Sprawdź przypisane gokarty, ostrzeżenia i okrążenia. Progi postoju i zmiany można zmienić; korekty tabel są zapisywane. W kolumnie „Typ” dostępne są `normal`, `start`, `pit`, `change`, `suspicious`. Wpisanie numeru stintu w okrążeniu ustawia ten numer od wybranego okrążenia aż do kolejnej zmiany lub korekty.
 6. Otwórz wyniki i zapisz wydarzenie przyciskiem **Zapisz**. Plik `.top1db` jest lokalną bazą SQLite i zawiera również oryginalne pliki MHT. Przycisk **Otwórz wydarzenie** przywraca dane i korekty.
+
+W kroku kontroli zakładka **Warunki i synchronizacja** pozwala wpisać korektę czasu startu zespołów, wybrać szerokość okna porównania, pominąć pierwsze okrążenie po zmianie oraz oznaczyć okresy zdarzeń do opisu albo wyłączenia. W zakładce **Wykluczenia stintów** można wyłączyć pojedynczy stint i ponownie przeliczyć wynik. Wszystkie te ustawienia są zapisywane z wydarzeniem.
+
+Widoki **Kierowcy · skorygowane**, **Gokarty · skorygowane** i **Stinty · skorygowane** pokazują szacunki z uwzględnieniem wspólnego tempa, kierowcy i gokarta. Wartość ujemna oznacza szybsze tempo względem punktu odniesienia danego wydarzenia. Przedziały są orientacyjne i nie obejmują wszystkich nieznanych czynników. Zakładki **Wspólne tempo**, **Porównania stintów**, **Sektory · surowe** i **Jakość modelu** pokazują kontekst, dane oraz ograniczenia. Historia analizuje zapisane wydarzenia osobno, bez zakładania, że identyczna nazwa kierowcy lub numer gokarta zawsze oznacza tę samą osobę lub pojazd. Zapisane ścieżki historii wymagają, by pliki nadal znajdowały się na tym komputerze.
+
+Szczegóły metody, interpretacji i ograniczeń zawiera `DOKUMENTACJA_ANALIZY_PERFORMANCE.md`.
 
 Kliknięcie nagłówka kolumny sortuje tabelę, a kolejne kliknięcie odwraca kierunek. Liczby i czasy są sortowane liczbowo. Tabela kolejnych gokartów pozostaje w porządku stintów, ponieważ kolejność wierszy stanowi dane wejściowe.
 
