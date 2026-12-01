@@ -38,6 +38,28 @@ def test_model_recovers_simulated_driver_and_kart_effects():
     assert len(result.stints) == 50
 
 
+def test_relative_effects_use_pairwise_contrasts_and_reverse_consistently():
+    result = analyze(simulated_race())
+    a, b = result.drivers[:2]
+    ab = result.relative["driver"][(a["name"], b["name"])]
+    ba = result.relative["driver"][(b["name"], a["name"])]
+    assert ab["effect"] == pytest.approx(a["effect"] - b["effect"])
+    assert ab["low"] == pytest.approx(-ba["high"])
+    assert ab["high"] == pytest.approx(-ba["low"])
+    assert ab["sensitivity"] == pytest.approx(ba["sensitivity"])
+    assert result.relative["driver"][(a["name"], a["name"])]["effect"] == 0
+
+
+def test_excluding_driver_keeps_elapsed_time_and_excluding_team_keeps_sources():
+    teams = {"A": [Lap(1, "Wykluczony", 60000, stint=1, kart=1),
+                   Lap(2, "Drugi", 37000, stint=2, kart=2)],
+             "B": [Lap(1, "Drugi", 37000, stint=1, kart=1)]}
+    obs, _, excluded = prepare_observations(teams, window_minutes=1, excluded_drivers=["Wykluczony"], excluded_teams=["B"])
+    assert [(o.team, o.driver, o.window) for o in obs] == [("A", "Drugi", 1)]
+    assert excluded["wyłączony kierowca"] == 1 and excluded["wyłączony zespół"] == 1
+    assert len(teams["A"]) == 2 and len(teams["B"]) == 1
+
+
 def test_disconnected_graph_does_not_create_rankings():
     teams = {}
     for team in range(2):
@@ -101,3 +123,13 @@ def test_history_reconstructs_saved_event_without_merging_entities():
     result = analyze_document(doc)
     assert not result.model_available
     assert result.exclusions["wyłączony stint"] == 9  # pierwsze jest oznaczone jako start
+
+
+def test_history_respects_saved_team_and_driver_exclusions():
+    from dataclasses import asdict
+    laps = [Lap(i, "A", 37000) for i in range(1, 11)]
+    doc = {"teams": [{"name": "T", "number": 1, "last_kart": 10}], "sequence": [10],
+           "sources": [{"laps": [asdict(lap) for lap in laps]}], "source_teams": ["T"],
+           "analysis_options": {"excluded_drivers": ["A"]}}
+    result = analyze_document(doc)
+    assert not result.observations and result.exclusions["wyłączony kierowca"] == 10

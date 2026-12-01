@@ -6,7 +6,7 @@ Kod aplikacji znajduje się w katalogu `offline-endurance` repozytorium. Gotowy 
 
 ## Uruchomienie na Windows
 
-Po pobraniu artefaktu ZIP rozpakuj go i uruchom `TOP1-Offline.exe`. Plik EXE oraz podkatalog `_internal` muszą pozostać razem. Ten wariant nie wymaga zainstalowanego Pythona ani internetu. Aktualny pakiet lokalny znajduje się w `dist-performance-final\TOP1-Offline\TOP1-Offline.exe`; pakiet na GitHubie odpowiada ostatniej opublikowanej wersji.
+Po pobraniu artefaktu ZIP rozpakuj go i uruchom `TOP1-Offline.exe`. Plik EXE oraz podkatalog `_internal` muszą pozostać razem. Ten wariant nie wymaga zainstalowanego Pythona ani internetu. Po samodzielnym zbudowaniu pakiet znajduje się w `dist\TOP1-Offline\TOP1-Offline.exe`.
 
 ### Uruchomienie ze źródeł
 
@@ -35,7 +35,9 @@ Można zamiast tego utworzyć środowisko wirtualne i zainstalować pakiety w ni
 
 W kroku kontroli zakładka **Warunki i synchronizacja** pozwala wpisać korektę czasu startu zespołów, wybrać szerokość okna porównania, pominąć pierwsze okrążenie po zmianie oraz oznaczyć okresy zdarzeń do opisu albo wyłączenia. W zakładce **Wykluczenia stintów** można wyłączyć pojedynczy stint i ponownie przeliczyć wynik. Wszystkie te ustawienia są zapisywane z wydarzeniem.
 
-Widoki **Kierowcy · skorygowane**, **Gokarty · skorygowane** i **Stinty · skorygowane** pokazują szacunki z uwzględnieniem wspólnego tempa, kierowcy i gokarta. Wartość ujemna oznacza szybsze tempo względem punktu odniesienia danego wydarzenia. Przedziały są orientacyjne i nie obejmują wszystkich nieznanych czynników. Zakładki **Wspólne tempo**, **Porównania stintów**, **Sektory · surowe** i **Jakość modelu** pokazują kontekst, dane oraz ograniczenia. Historia analizuje zapisane wydarzenia osobno, bez zakładania, że identyczna nazwa kierowcy lub numer gokarta zawsze oznacza tę samą osobę lub pojazd. Zapisane ścieżki historii wymagają, by pliki nadal znajdowały się na tym komputerze.
+W wynikach sidebar dzieli widoki na **Kierowców**, **Gokarty** i **Inne**. Każdy widok ma opis i przycisk objaśniający wskaźniki. Strzałka w nagłówku tabeli otwiera filtr wartości lub zakresu liczbowego; filtry kolumn łączą się z wyszukiwaniem. W **Inne → Opcje analizy** można wykluczyć zespoły lub kierowców i przeliczyć wyniki. Wykluczenie nazwiska obejmuje wszystkie jego wystąpienia, również w innych zespołach; oryginalne dane pozostają bez zmian, a ustawienia zapisują się w wydarzeniu.
+
+Widoki **Kierowcy · skorygowane**, **Gokarty · skorygowane** i **Stinty · skorygowane** pokazują szacunki z uwzględnieniem wspólnego tempa, kierowcy i gokarta. W tabelach kierowców i gokartów punktem odniesienia jest domyślnie najlepszy dostępny wynik. Prawy przycisk myszy na wierszu pozwala wybrać inny punkt odniesienia; ujemna wartość oznacza wtedy szybsze tempo względem wybranego uczestnika. Przedziały są orientacyjne i nie obejmują wszystkich nieznanych czynników. Zakładki **Wspólne tempo**, **Porównania stintów**, **Sektory · surowe** i **Jakość modelu** pokazują kontekst, dane oraz ograniczenia. Historia analizuje zapisane wydarzenia osobno, bez zakładania, że identyczna nazwa kierowcy lub numer gokarta zawsze oznacza tę samą osobę lub pojazd. Zapisane ścieżki historii wymagają, by pliki nadal znajdowały się na tym komputerze.
 
 Szczegóły metody, interpretacji i ograniczeń zawiera `DOKUMENTACJA_ANALIZY_PERFORMANCE.md`.
 

@@ -28,4 +28,5 @@ def analyze_document(document):
     options = document.get("analysis_options", {})
     return analyze(team_laps, window_minutes=options.get("window_minutes", 5), offsets=options.get("offsets", {}),
                    events=options.get("events", []), exclude_first_after_change=options.get("exclude_first_after_change", False),
-                   excluded_stints=options.get("excluded_stints", []))
+                   excluded_stints=options.get("excluded_stints", []),
+                   excluded_teams=options.get("excluded_teams", []), excluded_drivers=options.get("excluded_drivers", []))

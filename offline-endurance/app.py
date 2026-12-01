@@ -13,13 +13,14 @@ LOCAL_DEPS = Path(__file__).resolve().parent / ".deps"
 if LOCAL_DEPS.exists():
     sys.path.insert(0, str(LOCAL_DEPS))
 
-from PySide6.QtCore import Qt, QObject, Signal, QRunnable, QThreadPool
-from PySide6.QtGui import QKeySequence, QPainter, QColor, QPen
+from PySide6.QtCore import Qt, QObject, Signal, QRunnable, QThreadPool, QRect
+from PySide6.QtGui import QKeySequence, QPainter, QColor, QPen, QPalette
 from PySide6.QtCharts import QChart, QChartView, QLineSeries, QValueAxis
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog,
     QFormLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMainWindow,
     QMessageBox, QPushButton, QSpinBox, QSplitter, QStackedWidget, QTabWidget,
-    QTableWidget, QTableWidgetItem, QTextEdit, QVBoxLayout, QWidget)
+    QTableWidget, QTableWidgetItem, QTextEdit, QVBoxLayout, QWidget, QListWidget,
+    QListWidgetItem, QTreeWidget, QTreeWidgetItem, QMenu, QWidgetAction)
 
 from analysis_core import __version__
 from analysis_core.engine import assign_karts, classify, grouped
@@ -34,13 +35,14 @@ from storage import load_event, save_event
 
 STYLE = """
 QWidget { color: #242424; font-family: Segoe UI; font-size: 13px; }
-QMainWindow, QWidget#root { background: #f0f0f0; }
+QMainWindow, QWidget#root { background: #292929; }
 QWidget#workspace { background: #ffffff; border: 1px solid #dedede; border-radius: 8px; }
 QLabel { background: transparent; }
-QLabel#brand { color: #cc2b30; font-size: 17px; font-weight: 800; }
-QLabel#brandDetail { color: #666666; font-size: 12px; font-weight: 600; }
-QLabel#title { font-size: 27px; font-weight: 700; color: #222222; }
+QLabel#brand { color: #f0474d; font-size: 17px; font-weight: 800; }
+QLabel#brandDetail { color: #d3d3d3; font-size: 12px; font-weight: 600; }
+QLabel#title { font-size: 27px; font-weight: 700; color: #ffffff; }
 QLabel#subtitle { color: #666666; font-size: 13px; }
+QWidget#mainArea > QLabel#subtitle { color: #d0d0d0; }
 QLabel#step { color: #c92c31; font-weight: 700; }
 QLabel#pageTitle { color: #c92c31; font-size: 19px; font-weight: 700; }
 QPushButton { background: #ffffff; color: #333333; border: 1px solid #cccccc; border-radius: 5px; padding: 8px 14px; font-weight: 600; }
@@ -50,15 +52,34 @@ QPushButton#primary { background: #d32d32; color: #ffffff; border: 1px solid #d3
 QPushButton#primary:hover { background: #b92328; border-color: #b92328; }
 QPushButton#primary:pressed { background: #a71f24; }
 QPushButton:disabled, QPushButton#primary:disabled { color: #999999; background: #eeeeee; border: 1px solid #dddddd; }
-QLineEdit, QSpinBox, QComboBox, QTextEdit, QTableWidget { background: #ffffff; color: #242424; border: 1px solid #d1d1d1; border-radius: 5px; padding: 5px; selection-background-color: #d32d32; selection-color: #ffffff; }
+QLineEdit, QSpinBox, QComboBox, QTextEdit, QTableWidget, QListWidget { background: #ffffff; color: #242424; border: 1px solid #d1d1d1; border-radius: 5px; padding: 5px; selection-background-color: #d32d32; selection-color: #ffffff; }
 QLineEdit:focus, QSpinBox:focus, QComboBox:focus, QTextEdit:focus, QTableWidget:focus { border: 1px solid #d32d32; }
 QComboBox QAbstractItemView { background: #ffffff; color: #242424; selection-background-color: #d32d32; selection-color: #ffffff; }
-QHeaderView::section { background: #f2f2f2; color: #333333; padding: 7px; border: 0; border-right: 1px solid #dddddd; border-bottom: 1px solid #d1d1d1; font-weight: 600; }
+QListWidget::item { background: #ffffff; color: #242424; padding: 3px; }
+QListWidget::item:selected { background: #d32d32; color: #ffffff; }
+QMenu, QWidget#filterPopup { background: #ffffff; color: #242424; }
+QMenu { border: 1px solid #d1d1d1; }
+QMenu::item:selected { background: #d32d32; color: #ffffff; }
+QHeaderView { background: #f2f2f2; }
+QHeaderView::section { background: #f2f2f2; color: #333333; padding: 7px; padding-right: 24px; border: 0; border-right: 1px solid #dddddd; border-bottom: 1px solid #d1d1d1; font-weight: 600; }
 QTableWidget { gridline-color: #e5e5e5; alternate-background-color: #f8f8f8; }
+QTableCornerButton::section { background: #f2f2f2; border: 1px solid #d1d1d1; }
+QScrollBar:vertical { background: #f4f4f4; width: 14px; margin: 0; }
+QScrollBar:horizontal { background: #f4f4f4; height: 14px; margin: 0; }
+QScrollBar::handle { background: #bdbdbd; border-radius: 5px; min-height: 22px; min-width: 22px; }
+QScrollBar::handle:hover { background: #999999; }
+QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; }
+QScrollBar::add-page, QScrollBar::sub-page { background: #f4f4f4; }
 QTabWidget::pane { border: 1px solid #dedede; background: #ffffff; }
 QTabBar::tab { background: #f0f0f0; border: 1px solid #dedede; padding: 8px 13px; color: #555555; }
 QTabBar::tab:selected { background: #ffffff; color: #c92c31; border-bottom: 2px solid #d32d32; font-weight: 700; }
 QTabBar::tab:hover:!selected { background: #e7e7e7; }
+QWidget#sidebarContainer { background: #202020; border-right: 1px solid #404040; }
+QLabel#sidebarTitle { color: #f2f2f2; font-size: 15px; font-weight: 700; }
+QTreeWidget#resultSidebar { background: #202020; color: #f2f2f2; border: 0; }
+QTreeWidget#resultSidebar::item { color: #f2f2f2; padding: 7px; }
+QTreeWidget#resultSidebar::item:hover { background: #383838; }
+QTreeWidget#resultSidebar::item:selected { background: #d32d32; color: white; }
 QToolTip { color: #242424; background: #ffffff; border: 1px solid #cccccc; }
 """
 
@@ -92,8 +113,99 @@ def seconds(value):
     return f"{value / 1000:.3f} s"
 
 
+class FilterHeader(QHeaderView):
+    filterRequested = Signal(int, object)
+
+    def paintSection(self, painter, rect, index):
+        super().paintSection(painter, rect, index)
+        if not rect.isValid(): return
+        painter.save()
+        painter.setPen(QColor("#c92c31" if index in self.parent().column_filters else "#666666"))
+        painter.drawText(QRect(rect.right()-20, rect.top(), 18, rect.height()), Qt.AlignmentFlag.AlignCenter, "▾")
+        painter.restore()
+
+    def mousePressEvent(self, event):
+        index = self.logicalIndexAt(event.position().toPoint())
+        if index >= 0 and event.position().x() >= self.sectionViewportPosition(index) + self.sectionSize(index) - 23:
+            self.filterRequested.emit(index, self.mapToGlobal(event.position().toPoint()))
+            return
+        super().mousePressEvent(event)
+
+
 class PasteTable(QTableWidget):
     sortedByUser = Signal()
+
+    def enable_filters(self):
+        self.column_filters = {}
+        self.filter_query = ""
+        header = FilterHeader(Qt.Orientation.Horizontal, self)
+        self.setHorizontalHeader(header)
+        header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+        header.setStretchLastSection(True)
+        header.setMinimumSectionSize(65)
+        header.setSectionsClickable(True)
+        header.sectionClicked.connect(self.sort_header)
+        header.filterRequested.connect(self.show_column_filter)
+
+    def show_column_filter(self, column, point):
+        menu = QMenu(self)
+        widget = QWidget(); widget.setObjectName("filterPopup"); layout = QVBoxLayout(widget); layout.setContentsMargins(10, 10, 10, 10)
+        search = QLineEdit(); search.setPlaceholderText("Szukaj wartości…"); layout.addWidget(search)
+        values = QListWidget(); values.setMinimumWidth(220); values.setMaximumHeight(220)
+        current = self.column_filters.get(column, {})
+        selected = current.get("values")
+        for val in sorted({value(self, row, column) for row in range(self.rowCount())}, key=str.casefold):
+            entry = QListWidgetItem(val or "(puste)"); entry.setData(Qt.ItemDataRole.UserRole, val)
+            entry.setFlags(entry.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            entry.setCheckState(Qt.CheckState.Checked if selected is None or val in selected else Qt.CheckState.Unchecked)
+            values.addItem(entry)
+        search.textChanged.connect(lambda text: [values.item(i).setHidden(text.casefold() not in values.item(i).text().casefold()) for i in range(values.count())])
+        layout.addWidget(values)
+        all_row = QHBoxLayout()
+        def mark(checked):
+            for i in range(values.count()):
+                entry = values.item(i)
+                if not entry.isHidden(): entry.setCheckState(Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked)
+        all_row.addWidget(button("Zaznacz widoczne", lambda: mark(True)))
+        all_row.addWidget(button("Odznacz widoczne", lambda: mark(False))); layout.addLayout(all_row)
+        bounds = QHBoxLayout(); lower = QLineEdit(); upper = QLineEdit()
+        lower.setPlaceholderText("Od (liczba)"); upper.setPlaceholderText("Do (liczba)")
+        lower.setText(current.get("lower_text", "")); upper.setText(current.get("upper_text", ""))
+        bounds.addWidget(lower); bounds.addWidget(upper); layout.addLayout(bounds)
+        actions = QHBoxLayout()
+        def apply():
+            try:
+                lo = float(lower.text().replace(",", ".")) if lower.text().strip() else None
+                hi = float(upper.text().replace(",", ".")) if upper.text().strip() else None
+                if any(v is not None and not math.isfinite(v) for v in (lo, hi)) or (lo is not None and hi is not None and lo > hi): raise ValueError()
+            except ValueError:
+                QMessageBox.warning(self, "Filtr", "Podaj poprawny zakres liczbowy."); return
+            picked = {values.item(i).data(Qt.ItemDataRole.UserRole) for i in range(values.count()) if values.item(i).checkState() == Qt.CheckState.Checked}
+            if len(picked) == values.count() and lo is None and hi is None: self.column_filters.pop(column, None)
+            else: self.column_filters[column] = {"values": None if len(picked) == values.count() else picked, "low": lo, "high": hi, "lower_text": lower.text(), "upper_text": upper.text()}
+            self.apply_filters(); menu.close()
+        def clear():
+            self.column_filters.pop(column, None); self.apply_filters(); menu.close()
+        actions.addWidget(button("Wyczyść", clear)); actions.addWidget(button("Zastosuj", apply, True)); layout.addLayout(actions)
+        action = QWidgetAction(menu); action.setDefaultWidget(widget); menu.addAction(action); menu.exec(point)
+
+    def apply_filters(self, query=None):
+        if query is not None: self.filter_query = query.strip().casefold()
+        for row in range(self.rowCount()):
+            texts = [value(self, row, col) for col in range(self.columnCount())]
+            visible = not self.filter_query or self.filter_query in " ".join(texts).casefold()
+            for col, rule in self.column_filters.items():
+                text = texts[col]
+                if rule["values"] is not None and text not in rule["values"]: visible = False; break
+                if rule["low"] is not None or rule["high"] is not None:
+                    match = re.fullmatch(r"\s*([+-]?\d+(?:[.,]\d+)?)\s*(?:s)?\s*", text)
+                    number = float(match.group(1).replace(",", ".")) if match else None
+                    if number is None or (rule["low"] is not None and number < rule["low"]) or (rule["high"] is not None and number > rule["high"]): visible = False; break
+            self.setRowHidden(row, not visible)
+        self.horizontalHeader().viewport().update()
+
+    def clear_filters(self):
+        self.column_filters.clear(); self.apply_filters()
 
     def configure_sorting(self):
         self.sort_column = None
@@ -242,6 +354,9 @@ class Window(QMainWindow):
         self.overrides = {}
         self.kart_overrides = {}
         self.analyzed = {}
+        self.excluded_teams = set()
+        self.excluded_drivers = set()
+        self.references = {"driver": None, "kart": None}
         self.rotation = None
         self.save_path = None
         self.settings = Settings()
@@ -256,7 +371,13 @@ class Window(QMainWindow):
         self.worker = None
         self._building = False
         root = QWidget(); root.setObjectName("root"); self.setCentralWidget(root)
-        outer = QVBoxLayout(root); outer.setContentsMargins(30, 22, 30, 24); outer.setSpacing(12)
+        shell = QHBoxLayout(root); shell.setContentsMargins(0, 0, 0, 0); shell.setSpacing(0)
+        self.sidebar_container = QWidget(); self.sidebar_container.setObjectName("sidebarContainer")
+        self.sidebar_container.setFixedWidth(245); shell.addWidget(self.sidebar_container)
+        self.sidebar_layout = QVBoxLayout(self.sidebar_container); self.sidebar_layout.setContentsMargins(12, 24, 12, 18)
+        sidebar_title = QLabel("WYNIKI"); sidebar_title.setObjectName("sidebarTitle"); self.sidebar_layout.addWidget(sidebar_title)
+        main_area = QWidget(); main_area.setObjectName("mainArea"); shell.addWidget(main_area, 1)
+        outer = QVBoxLayout(main_area); outer.setContentsMargins(30, 22, 30, 24); outer.setSpacing(12)
         head = QHBoxLayout()
         brand = QLabel("TOP1 KARTING"); brand.setObjectName("brand")
         brand_detail = QLabel(" /  ANALIZA ENDURANCE"); brand_detail.setObjectName("brandDetail")
@@ -265,7 +386,7 @@ class Window(QMainWindow):
         head.addWidget(button("Zapisz", self.save_event))
         outer.addLayout(head)
         self.title = QLabel("Analiza offline"); self.title.setObjectName("title"); outer.addWidget(self.title)
-        self.caption = QLabel("Wprowadź dane wyścigu i przeanalizuj tempo po zakończeniu zawodów."); self.caption.setObjectName("subtitle"); outer.addWidget(self.caption)
+        self.caption = QLabel("Wprowadź dane wyścigu i przeanalizuj tempo po zakończeniu zawodów."); self.caption.setObjectName("subtitle"); self.caption.setWordWrap(True); outer.addWidget(self.caption)
         workspace = QWidget(); workspace.setObjectName("workspace"); outer.addWidget(workspace, 1)
         content = QVBoxLayout(workspace); content.setContentsMargins(22, 18, 22, 20); content.setSpacing(10)
         self.step_label = QLabel(); self.step_label.setObjectName("step"); content.addWidget(self.step_label)
@@ -356,13 +477,12 @@ class Window(QMainWindow):
         self.review_tabs.addTab(sensitivity_page, "Wykluczenia stintów")
 
     def make_results(self):
-        box = self.page("Wyniki analizy", "Czasy obejmują zwykłe okrążenia. Niewielka próba i nieznane przypisania są oznaczone.")
-        self.result_summary = QLabel(); self.result_summary.setWordWrap(True); self.result_summary.setObjectName("subtitle"); box.addWidget(self.result_summary)
-        self.advanced_status = QLabel("Analiza skorygowana: oczekiwanie na dane."); self.advanced_status.setWordWrap(True); self.advanced_status.setObjectName("subtitle"); box.addWidget(self.advanced_status)
+        page = QWidget(); box = QVBoxLayout(page); box.setContentsMargins(0, 0, 0, 0); box.setSpacing(10)
+        self.stack.addWidget(page)
         search = QHBoxLayout(); search.addWidget(QLabel("Filtr wyników:")); self.result_filter = QLineEdit()
         self.result_filter.setPlaceholderText("Wpisz zespół, kierowcę, stint lub gokart"); self.result_filter.textChanged.connect(self.apply_result_filter)
-        search.addWidget(self.result_filter); box.addLayout(search)
-        self.result_tabs = QTabWidget(); box.addWidget(self.result_tabs, 1)
+        search.addWidget(self.result_filter); search.addWidget(button("Wyczyść filtry tabeli", self.clear_current_filters)); box.addLayout(search)
+        self.result_tabs = QTabWidget()
         self.driver_table = make_table(["Kierowca", "Stinty", "Gokarty", "Okr.", "W tempie", "Najlepszy", "Mediana", "Średnia", "IQR", "Próba"])
         self.stint_table = make_table(["Zespół", "Stint", "Kierowca", "Gokart", "Zakres okr.", "Okr.", "W tempie", "Najlepszy", "Mediana", "Średnia", "IQR", "Próba"])
         self.kart_table = make_table(["Gokart", "Stinty", "Kierowcy", "Okr.", "W tempie", "Najlepszy", "Mediana", "Średnia", "IQR", "Próba"])
@@ -400,9 +520,169 @@ class Window(QMainWindow):
         history_actions = QHBoxLayout(); history_actions.addWidget(button("Dodaj wydarzenia .top1db", self.choose_history))
         history_actions.addWidget(button("Przelicz historię", self.start_history)); history_actions.addWidget(button("Wyczyść listę", self.clear_history)); history_actions.addStretch(); history_layout.addLayout(history_actions)
         self.history_status = QLabel("Nie dodano wydarzeń historycznych."); self.history_status.setWordWrap(True); self.history_status.setObjectName("subtitle"); history_layout.addWidget(self.history_status)
-        self.history_table = make_table(["Wydarzenie", "Typ", "Kierowca / gokart", "Efekt s/okr.", "Od (orient.)", "Do (orient.)", "Stinty", "Ocena danych", "Plik"])
+        self.history_table = make_table(["Wydarzenie", "Typ", "Kierowca / gokart", "Punkt odniesienia", "Efekt s/okr.", "Od (orient.)", "Do (orient.)", "Stinty", "Ocena danych", "Plik"])
         self.history_table.sortedByUser.connect(lambda: self.apply_result_filter(self.result_filter.text())); history_layout.addWidget(self.history_table)
         self.result_tabs.addTab(history, "Historia wydarzeń")
+        self.build_result_sidebar(box)
+
+    def build_result_sidebar(self, box):
+        descriptions = [
+            "Surowe czasy każdego kierowcy w całym wydarzeniu. W tempie obejmuje okrążenia oznaczone jako normalne.",
+            "Surowe czasy kierowców w poszczególnych stintach, zespołach i gokartach.",
+            "Surowe czasy pogrupowane według gokarta. Różnice mogą wynikać także z kierowców i warunków.",
+            "Porównanie surowego tempa tego samego kierowcy w zespołach i gokartach.",
+            "Czasy normalnych okrążeń wybranego zespołu; starty, postoje i anomalie są pominięte.",
+            "Szacowane różnice kierowców po uwzględnieniu gokarta i wspólnego tempa. Prawy przycisk na wierszu zmienia punkt odniesienia.",
+            "Szacowane różnice gokartów po uwzględnieniu kierowcy i wspólnego tempa. Prawy przycisk na wierszu zmienia punkt odniesienia.",
+            "Mediana tempa stintu po odjęciu szacowanego wpływu czasu i gokarta; nadal może zależeć od innych czynników.",
+            "Surowe porównanie stintów, w tym różnica końca i początku oraz opisowy wskaźnik dojścia do tempa.",
+            "Surowe mediany sektorów dla okrążeń z poprawnymi oboma sektorami; bez korekty warunków.",
+            "Szacowane wspólne zmiany tempa w czasie. Zdarzenia zaznaczono liniami; nie wskazują przyczyn zmian.",
+            "Założenia i diagnostyka modelu, źródła niepewności oraz lista pominiętych danych.",
+            "Każde zapisane wydarzenie jest przeliczane osobno z jego ustawieniami; wyniki nie tworzą wspólnego rankingu.",
+        ]
+        categories = ["Kierowcy", "Kierowcy", "Gokarty", "Kierowcy", "Inne", "Kierowcy", "Gokarty", "Inne", "Inne", "Inne", "Inne", "Inne", "Inne"]
+        self.result_sidebar = QTreeWidget(); self.result_sidebar.setObjectName("resultSidebar"); self.result_sidebar.setHeaderHidden(True)
+        self.sidebar_layout.addWidget(self.result_sidebar, 1)
+        self.result_pages = QStackedWidget(); box.addWidget(self.result_pages, 1)
+        groups = {}
+        for name in ("Kierowcy", "Gokarty", "Inne"):
+            group = QTreeWidgetItem([name]); self.result_sidebar.addTopLevelItem(group); groups[name] = group
+        definitions = {
+            "Stinty": "Liczba stintów z danymi danej osoby lub gokarta.",
+            "Gokarty": "Gokarty używane przez kierowcę lub ich liczba w analizie skorygowanej.",
+            "Kierowcy": "Liczba kierowców przypisanych do gokarta.",
+            "Okr.": "Liczba okrążeń uwzględnionych w danym wierszu.",
+            "W tempie": "Liczba okrążeń oznaczonych jako normalne, użytych do statystyk tempa.",
+            "Najlepszy": "Najszybsze okrążenie spośród okrążeń w tempie.",
+            "Mediana": "Środkowy czas okrążenia w tempie po uporządkowaniu wyników.",
+            "Średnia": "Średnia arytmetyczna czasów okrążeń w tempie.",
+            "IQR": "Różnica 75. i 25. percentyla: rozrzut środkowej połowy czasów. Mniej oznacza bardziej wyrównaną próbę.",
+            "Próba": "Ocena, czy liczba okrążeń w tempie osiąga ustawiony próg minimalny.",
+            "Efekt s/okr.": "Szacowana różnica sekund na okrążenie względem wybranego punktu odniesienia.",
+            "Od (orient.)": "Dolna granica orientacyjnego przedziału różnicy względem punktu odniesienia.",
+            "Do (orient.)": "Górna granica orientacyjnego przedziału różnicy względem punktu odniesienia.",
+            "Czułość": "Największa zmiana różnicy po pominięciu jednego z maksymalnie sześciu testowanych stintów.",
+            "Ocena danych": "Informacja, czy liczba stintów i porównań pozwala pokazać oszacowanie.",
+            "Surowy": "Mediana czasu stintów w oknach analizy przed korektą.",
+            "Wpływ czasu": "Szacowany wpływ wspólnego tempa wyścigu na czas stintu.",
+            "Wpływ gokarta": "Oszacowany wpływ przypisanego gokarta według modelu.",
+            "Tempo skorygowane": "Surowa mediana po odjęciu szacowanego wpływu czasu i gokarta.",
+            "Surowa mediana": "Mediana uwzględnionych okrążeń stintu, bez korekty warunków.",
+            "Koniec − początek": "Mediana ostatniej jednej trzeciej minus mediana pierwszej jednej trzeciej uwzględnionych okrążeń; dodatni wynik oznacza wolniejszy koniec.",
+            "3 okr. w tempie od": "Pozycja pierwszego z trzech kolejnych okrążeń nie wolniejszych niż mediana stintu + 0,30 s, liczona od pierwszego uwzględnionego okrążenia.",
+            "Poprawne sektory": "Liczba okrążeń, w których oba sektory są poprawne i ich suma odpowiada czasowi okrążenia.",
+            "Mediana S1": "Mediana surowych czasów pierwszego sektora dla poprawnych okrążeń.",
+            "Mediana S2": "Mediana surowych czasów drugiego sektora dla poprawnych okrążeń.",
+        }
+        def add_page(category, name, content, description):
+            wrapper = QWidget(); layout = QVBoxLayout(wrapper); layout.setContentsMargins(8, 0, 0, 0)
+            heading = QLabel(name); heading.setObjectName("pageTitle"); layout.addWidget(heading)
+            note = QLabel(description); note.setWordWrap(True); note.setObjectName("subtitle"); layout.addWidget(note)
+            if content in (self.adjusted_driver_table, self.adjusted_kart_table):
+                reference_note = QLabel("Punkt odniesienia: oczekiwanie na dane"); reference_note.setWordWrap(True); layout.addWidget(reference_note)
+                if content is self.adjusted_driver_table: self.driver_reference_note = reference_note
+                else: self.kart_reference_note = reference_note
+            table = content if isinstance(content, PasteTable) else content.findChild(PasteTable)
+            if table:
+                relevant = [table.horizontalHeaderItem(i).text() for i in range(table.columnCount())
+                            if table.horizontalHeaderItem(i) and table.horizontalHeaderItem(i).text() in definitions]
+                if relevant:
+                    terms = QLabel("\n".join(f"{header}: {definitions[header]}" for header in relevant))
+                    terms.setWordWrap(True); terms.setObjectName("subtitle"); terms.hide()
+                    info = button("Wyjaśnij wskaźniki", lambda: None)
+                    info.clicked.connect(lambda: terms.setVisible(not terms.isVisible()))
+                    layout.addWidget(info, 0, Qt.AlignmentFlag.AlignLeft); layout.addWidget(terms)
+            layout.addWidget(content, 1)
+            # QTabWidget.removeTab() ukrywa stronę; po przeniesieniu trzeba ją jawnie pokazać.
+            content.show()
+            entry = QTreeWidgetItem([name]); entry.setData(0, Qt.ItemDataRole.UserRole, self.result_pages.addWidget(wrapper)); groups[category].addChild(entry)
+        for index in range(len(descriptions)):
+            name = self.result_tabs.tabText(0); content = self.result_tabs.widget(0); self.result_tabs.removeTab(0)
+            add_page(categories[index], name, content, descriptions[index])
+        options = QWidget(); options_layout = QVBoxLayout(options)
+        note = QLabel("Zaznacz pozycje do wykluczenia. Ta sama nazwa kierowcy oznacza wszystkie jej wystąpienia, także w innych zespołach. Oryginalne dane pozostają bez zmian.")
+        note.setWordWrap(True); options_layout.addWidget(note)
+        lists = QHBoxLayout()
+        for title, attr in (("Zespoły", "excluded_team_list"), ("Kierowcy", "excluded_driver_list")):
+            column = QVBoxLayout(); column.addWidget(QLabel(title)); listing = QListWidget(); setattr(self, attr, listing); column.addWidget(listing); lists.addLayout(column)
+        options_layout.addLayout(lists, 1); options_layout.addWidget(button("Zastosuj i przelicz", self.apply_exclusions, True))
+        add_page("Inne", "Opcje analizy", options, "Wykluczenia dotyczą obliczeń tego wydarzenia i zapisują się wraz z nim.")
+        self.result_sidebar.expandAll()
+        self.result_sidebar.currentItemChanged.connect(lambda current, previous: self.result_pages.setCurrentIndex(current.data(0, Qt.ItemDataRole.UserRole)) if current and current.data(0, Qt.ItemDataRole.UserRole) is not None else None)
+        self.result_sidebar.setCurrentItem(groups["Kierowcy"].child(0))
+        self.result_tables = (self.driver_table, self.stint_table, self.kart_table, self.compare_table, self.adjusted_driver_table, self.adjusted_kart_table, self.adjusted_stint_table, self.match_table, self.sector_table, self.history_table)
+        for table in self.result_tables:
+            table.enable_filters()
+            for col in range(table.columnCount()):
+                cell = table.horizontalHeaderItem(col)
+                if cell and cell.text() in definitions: cell.setToolTip(definitions[cell.text()])
+        for category, table in (("driver", self.adjusted_driver_table), ("kart", self.adjusted_kart_table)):
+            table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+            table.customContextMenuRequested.connect(lambda pos, kind=category, target=table: self.reference_menu(kind, target, pos))
+
+    def update_exclusion_lists(self):
+        for listing, names, selected in ((self.excluded_team_list, sorted(self.analyzed), self.excluded_teams),
+                (self.excluded_driver_list, sorted({lap.driver for laps in self.analyzed.values() for lap in laps if lap.driver}), self.excluded_drivers)):
+            listing.clear()
+            for name in sorted(set(names) | selected):
+                entry = QListWidgetItem(name); entry.setFlags(entry.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+                entry.setCheckState(Qt.CheckState.Checked if name in selected else Qt.CheckState.Unchecked); listing.addItem(entry)
+
+    def apply_exclusions(self):
+        def checked(listing):
+            return {listing.item(i).text() for i in range(listing.count()) if listing.item(i).checkState() == Qt.CheckState.Checked}
+        previous = self.excluded_teams, self.excluded_drivers
+        self.excluded_teams = checked(self.excluded_team_list); self.excluded_drivers = checked(self.excluded_driver_list)
+        try:
+            options = self.read_advanced_options()
+            self.analysis_revision += 1
+            self.refresh_results(); self.start_advanced_analysis(options)
+        except (ValueError, InputError) as exc:
+            self.excluded_teams, self.excluded_drivers = previous
+            QMessageBox.warning(self, "Sprawdź dane", str(exc))
+
+    def reference_menu(self, category, table, pos):
+        row = table.rowAt(pos.y())
+        if row < 0 or self.advanced_result is None: return
+        name = value(table, row, 0)
+        records = self.advanced_result.drivers if category == "driver" else self.advanced_result.karts
+        record = next((r for r in records if str(r["name"]) == name), None)
+        menu = QMenu(table)
+        choose = menu.addAction("Ustaw jako punkt odniesienia")
+        choose.setEnabled(bool(record and record["enough"]))
+        automatic = menu.addAction("Automatycznie: najlepszy wynik")
+        action = menu.exec(table.viewport().mapToGlobal(pos))
+        if action == choose and record and record["enough"]: self.references[category] = record["name"]
+        elif action == automatic: self.references[category] = None
+        else: return
+        self.populate_relative(category); self.apply_result_filter(self.result_filter.text())
+
+    def populate_relative(self, category):
+        result = self.advanced_result
+        if result is None: return
+        records = result.drivers if category == "driver" else result.karts
+        table = self.adjusted_driver_table if category == "driver" else self.adjusted_kart_table
+        label = self.driver_reference_note if category == "driver" else self.kart_reference_note
+        available = [record for record in records if record["enough"]]
+        reference = self.references[category]
+        invalid = reference is not None and not any(record["name"] == reference for record in available)
+        if invalid: self.references[category] = reference = None
+        if reference is None and available: reference = min(available, key=lambda record: (record["effect"], str(record["name"])))["name"]
+        mode = "automatycznie: najlepszy" if self.references[category] is None else "wybrany ręcznie"
+        label.setText(("Wybrany wcześniej punkt odniesienia jest niedostępny. " if invalid else "") +
+                      (f"Punkt odniesienia: {reference} ({mode})." if reference is not None else "Brak dostępnego punktu odniesienia."))
+        def signed(number): return f"{number:+.3f} s" if number is not None else "—"
+        rows = []
+        for record in records:
+            name = record["name"]
+            rel = result.relative.get(category, {}).get((name, reference)) if record["enough"] and reference is not None else None
+            is_ref = rel is not None and name == reference
+            rows.append([name, signed(rel["effect"]) if rel else "—",
+                         signed(rel["low"]) if rel and not is_ref else "—", signed(rel["high"]) if rel and not is_ref else "—",
+                         signed(rel["sensitivity"]) if rel and not is_ref else "—", record["stints"], record["counterparts"], record["laps"],
+                         "Punkt odniesienia" if is_ref else "Dostępna" if record["enough"] else "Mało porównań"])
+        fill(table, rows)
 
     def make_comparison_tab(self):
         w = QWidget(); layout = QVBoxLayout(w)
@@ -422,6 +702,10 @@ class Window(QMainWindow):
         self.stack.setCurrentIndex(index)
         labels = ["START", "01 / ZESPOŁY", "02 / GOKARTY", "03 / PLIKI MHT", "04 / KONTROLA", "05 / WYNIKI"]
         self.step_label.setText(labels[index]); self.back_btn.setEnabled(index > 0)
+        self.step_label.setVisible(index != 5)
+        self.sidebar_container.setVisible(index == 5)
+        if index != 5:
+            self.caption.setText("Wprowadź dane wyścigu i przeanalizuj tempo po zakończeniu zawodów.")
         self.next_btn.setVisible(index < 5); self.next_btn.setText("Zobacz wyniki →" if index == 4 else "Dalej →")
 
     def back(self): self.show_page(max(0, self.stack.currentIndex()-1))
@@ -444,7 +728,7 @@ class Window(QMainWindow):
                 if not self.refresh_review(): return
             if index == 4:
                 if not self.refresh_review(): return
-                options = self.read_advanced_options()
+                options = self.read_advanced_options(); self.update_exclusion_lists()
                 self.refresh_results()
                 self.start_advanced_analysis(options)
             self.show_page(index+1)
@@ -612,7 +896,8 @@ class Window(QMainWindow):
                 raise InputError(f"Wykluczenie {r+1}: podaj istniejący zespół i numer stintu.")
             excluded_stints.append({"team": name, "stint": stint})
         return {"window_minutes": self.window_minutes.value(), "offsets": offsets, "events": events,
-                "exclude_first_after_change": self.exclude_after.isChecked(), "excluded_stints": excluded_stints}
+                "exclude_first_after_change": self.exclude_after.isChecked(), "excluded_stints": excluded_stints,
+                "excluded_teams": sorted(self.excluded_teams), "excluded_drivers": sorted(self.excluded_drivers)}
 
     def rotation_changed(self, cell):
         if self._building or not self.rotation or cell.column() == 0: return
@@ -676,28 +961,30 @@ class Window(QMainWindow):
         return [m["laps"], m["valid"], seconds(m["best"]), seconds(m["median"]), seconds(m["mean"]), seconds(m["iqr"]), "OK" if m["enough"] else "Mała próba"]
 
     def refresh_results(self):
+        active = {team: [lap for lap in laps if lap.driver not in self.excluded_drivers]
+                  for team, laps in self.analyzed.items() if team not in self.excluded_teams}
         rows = []
-        for key, m in grouped(self.analyzed, "driver", self.settings.min_laps): rows.append([*key, m["stints"], ", ".join(map(str, m["karts"])) or "—", *self.metric_values(m)])
+        for key, m in grouped(active, "driver", self.settings.min_laps): rows.append([*key, m["stints"], ", ".join(map(str, m["karts"])) or "—", *self.metric_values(m)])
         fill(self.driver_table, rows)
         rows = []; comp = []
-        for key, m in grouped(self.analyzed, "stint", self.settings.min_laps):
+        for key, m in grouped(active, "stint", self.settings.min_laps):
             team, stint, driver, kart = key
             rows.append([team, stint, driver, kart, f"{m['first']}–{m['last']}", *self.metric_values(m)])
             comp.append([driver, team, stint, kart, m["laps"], m["valid"], seconds(m["median"]), seconds(m["iqr"]), "OK" if m["enough"] else "Mała próba"])
         fill(self.stint_table, rows); fill(self.compare_table, comp)
         rows = []
-        for key, m in grouped(self.analyzed, "kart", self.settings.min_laps): rows.append([key[0] if key[0] is not None else "Nieznany", m["stints"], m["drivers"], *self.metric_values(m)])
+        for key, m in grouped(active, "kart", self.settings.min_laps): rows.append([key[0] if key[0] is not None else "Nieznany", m["stints"], m["drivers"], *self.metric_values(m)])
         fill(self.kart_table, rows)
         missing = len(self.rotation.teams)-len(self.analyzed)
-        self.result_summary.setText(f"{self.event_name.text() or 'Wydarzenie'}  •  Zespoły z danymi: {len(self.analyzed)}/{len(self.rotation.teams)}  •  Brak plików: {missing}  •  Wyniki opisują tempo, nie dowodzą różnic technicznych między gokartami.")
-        self.chart_team.blockSignals(True); self.chart_team.clear(); self.chart_team.addItems(list(self.analyzed)); self.chart_team.blockSignals(False)
+        self.caption.setText(f"{self.event_name.text() or 'Wydarzenie'}  •  Zespoły z danymi: {len(self.analyzed)}/{len(self.rotation.teams)}  •  Brak plików: {missing}  •  Wykluczone zespoły: {', '.join(sorted(self.excluded_teams)) or 'brak'}  •  Kierowcy: {', '.join(sorted(self.excluded_drivers)) or 'brak'}")
+        self.chart_team.blockSignals(True); self.chart_team.clear(); self.chart_team.addItems(list(active)); self.chart_team.blockSignals(False)
         self.draw_chart(); self.apply_result_filter(self.result_filter.text())
 
     def start_advanced_analysis(self, options):
         self.advanced_result = None
         for table in (self.adjusted_driver_table, self.adjusted_kart_table, self.adjusted_stint_table, self.match_table, self.sector_table): fill(table, [])
+        self.driver_reference_note.setText("Punkt odniesienia: oczekiwanie na dane"); self.kart_reference_note.setText("Punkt odniesienia: oczekiwanie na dane")
         self.model_info.setPlainText("Trwa wyliczanie analizy skorygowanej…")
-        self.advanced_status.setText("Analiza skorygowana: trwa obliczanie…")
         revision = self.analysis_revision
         worker = AnalysisWorker(self.analyzed, options)
         self.analysis_workers[revision] = worker
@@ -709,22 +996,19 @@ class Window(QMainWindow):
         if revision != self.analysis_revision: return
         if error:
             self.model_info.setPlainText("Nie udało się obliczyć modelu: " + error)
-            self.advanced_status.setText("Analiza skorygowana niedostępna — szczegóły w zakładce Jakość modelu.")
+            self.driver_reference_note.setText("Nie udało się obliczyć modelu. Szczegóły: Jakość modelu.")
+            self.kart_reference_note.setText("Nie udało się obliczyć modelu. Szczegóły: Jakość modelu.")
             return
         self.advanced_result = result
-        self.advanced_status.setText("Analiza skorygowana: wartości ujemne oznaczają szybsze tempo; przedziały i oś czasu są orientacyjne. Szczegóły: Jakość modelu." if result.model_available else "Analiza skorygowana niedostępna z powodu danych; porównania surowe są dostępne. Szczegóły: Jakość modelu.")
         def signed(v): return f"{v:+.3f} s" if v is not None else "—"
-        def rows_for(items):
-            return [[r["name"], signed(r["effect"]) if r["enough"] else "—", signed(r["low"]) if r["enough"] else "—", signed(r["high"]) if r["enough"] else "—", signed(r["sensitivity"]) if r["enough"] else "—", r["stints"], r["counterparts"], r["laps"],
-                     "Dostępna" if r["enough"] else "Mało porównań"] for r in items]
-        fill(self.adjusted_driver_table, rows_for(result.drivers)); fill(self.adjusted_kart_table, rows_for(result.karts))
+        self.populate_relative("driver"); self.populate_relative("kart")
         fill(self.adjusted_stint_table, [[r["team"], r["stint"], r["driver"], r["kart"], f"{r['start_min']}–{r['end_min']} min", r["laps"],
               f"{r['raw']:.3f} s", signed(r["conditions"]), signed(r["kart_effect"]), f"{r['adjusted']:.3f} s"] for r in result.stints])
         fill(self.match_table, [[r["driver"], r["kart"], r["team"], r["stint"], r["laps"], f"{r['first_lap']}–{r['last_lap']}",
               f"{r['first_window']*options['window_minutes']}–{(r['last_window']+1)*options['window_minutes']} min", f"{r['median']:.3f} s", signed(r['drift']), r['warmup']] for r in result.comparisons])
         fill(self.sector_table, [[r['driver'], r['kart'], r['team'], r['stint'], r['laps'], f"{r['s1']:.3f} s", f"{r['s2']:.3f} s"] for r in result.sectors])
         d = result.diagnostics
-        explanation = ["ANALIZA SKORYGOWANA — INTERPRETACJA", "Wartości w sekundach na okrążenie względem przeciętnego kierowcy lub gokarta w tym wydarzeniu. Ujemna wartość oznacza szybsze tempo.",
+        explanation = ["ANALIZA SKORYGOWANA — INTERPRETACJA", "Tabele kierowców i gokartów pokazują różnice względem wybranego punktu odniesienia. Ujemna wartość oznacza szybsze tempo.",
             "Model szacuje jednocześnie wpływ kierowcy, gokarta i wspólnego tempa w oknach czasu. Zdarzenia, ruch i warunki mogą nadal zaburzać wyniki; nie jest to dowód przyczyny.",
             "Punkt zero efektu kierowców i gokartów jest wyznaczony przez równe wycentrowanie uczestników danego wydarzenia; nie jest uniwersalnym punktem porównania między wydarzeniami.",
             "Przedziały są orientacyjne: zależą od modelu, regularyzacji i przybliżonej osi czasu. Okrążenia jednego stintu są grupowane przy szacowaniu błędu; przedziały nie obejmują wszystkich nieznanych czynników.",
@@ -773,10 +1057,14 @@ class Window(QMainWindow):
         for filename, event, result in results:
             if not result.model_available:
                 unavailable.append(event); continue
-            for kind, values in (("Kierowca", result.drivers), ("Gokart", result.karts)):
+            for kind, category, values in (("Kierowca", "driver", result.drivers), ("Gokart", "kart", result.karts)):
+                available = [r for r in values if r["enough"]]
+                reference = min(available, key=lambda r: (r["effect"], str(r["name"])))["name"] if available else None
                 for r in values:
-                    rows.append([event, kind, r["name"], f"{r['effect']:+.3f} s" if r['enough'] else "—", f"{r['low']:+.3f} s" if r['enough'] else "—", f"{r['high']:+.3f} s" if r['enough'] else "—", r["stints"],
-                                 "Dostępna" if r["enough"] else "Mało porównań", filename])
+                    rel = result.relative.get(category, {}).get((r["name"], reference)) if r["enough"] and reference is not None else None
+                    is_ref = rel is not None and r["name"] == reference
+                    rows.append([event, kind, r["name"], reference if reference is not None else "—", f"{rel['effect']:+.3f} s" if rel else "—", f"{rel['low']:+.3f} s" if rel and not is_ref else "—", f"{rel['high']:+.3f} s" if rel and not is_ref else "—", r["stints"],
+                                 "Punkt odniesienia" if is_ref else "Dostępna" if r["enough"] else "Mało porównań", filename])
         fill(self.history_table, rows)
         status = f"Pliki: {len(results)}; wyniki każdego wydarzenia obliczono osobno."
         if unavailable: status += " Brak modelu: " + ", ".join(unavailable) + "."
@@ -791,12 +1079,12 @@ class Window(QMainWindow):
 
     def draw_trend(self, trend, window_minutes, events=None):
         chart = QChart(); chart.setTitle("Wspólne tempo — odchylenie od średniej wydarzenia")
-        chart.setTheme(QChart.ChartTheme.ChartThemeDark); chart.legend().hide()
+        chart.setTheme(QChart.ChartTheme.ChartThemeLight); chart.legend().hide()
         if trend:
             series_list = []; series = None; previous = None
             for point in trend:
                 if previous is None or point["minutes"]-previous > window_minutes*1.1:
-                    series = QLineSeries(); chart.addSeries(series); series_list.append(series)
+                    series = QLineSeries(); chart.addSeries(series); series.setPen(QPen(QColor("#d32d32"), 2)); series_list.append(series)
                 series.append(point["minutes"], point["effect"]); previous = point["minutes"]
             axis_x = QValueAxis(); axis_x.setTitleText("Przybliżony czas od startu (min)")
             max_x = max(window_minutes, trend[-1]["minutes"]+window_minutes/2)
@@ -811,25 +1099,26 @@ class Window(QMainWindow):
                 for boundary in (event["start_minutes"], event["end_minutes"]):
                     if not 0 <= boundary <= max_x: continue
                     marker = QLineSeries(); marker.append(boundary, min_y); marker.append(boundary, max_y)
-                    pen = QPen(QColor("#e9b55f")); pen.setStyle(Qt.PenStyle.DashLine); marker.setPen(pen)
+                    pen = QPen(QColor("#777777")); pen.setStyle(Qt.PenStyle.DashLine); marker.setPen(pen)
                     chart.addSeries(marker); marker.attachAxis(axis_x); marker.attachAxis(axis_y)
         self.trend_chart.setChart(chart)
 
     def apply_result_filter(self, query):
-        text = query.strip().casefold()
-        for table in (self.driver_table, self.stint_table, self.kart_table, self.compare_table,
-                      self.adjusted_driver_table, self.adjusted_kart_table, self.adjusted_stint_table, self.match_table, self.sector_table, self.history_table):
-            for row in range(table.rowCount()):
-                content = " ".join(value(table, row, col) for col in range(table.columnCount())).casefold()
-                table.setRowHidden(row, bool(text) and text not in content)
+        for table in getattr(self, "result_tables", ()):
+            table.apply_filters(query)
+
+    def clear_current_filters(self):
+        page = self.result_pages.currentWidget()
+        table = page.findChild(PasteTable) if page else None
+        if table: table.clear_filters()
 
     def draw_chart(self):
-        laps = [l for l in self.analyzed.get(self.chart_team.currentText(), []) if l.kind == "normal"]
+        laps = [l for l in self.analyzed.get(self.chart_team.currentText(), []) if l.kind == "normal" and l.driver not in self.excluded_drivers]
         chart = QChart(); chart.setTitle("Tempo wyścigowe — czas okrążenia")
-        chart.setTheme(QChart.ChartTheme.ChartThemeDark); chart.legend().hide()
+        chart.setTheme(QChart.ChartTheme.ChartThemeLight); chart.legend().hide()
         series = QLineSeries()
         for lap in laps: series.append(lap.number, lap.time_ms / 1000)
-        chart.addSeries(series)
+        chart.addSeries(series); series.setPen(QPen(QColor("#d32d32"), 2))
         if laps:
             x = QValueAxis(); x.setTitleText("Numer okrążenia"); x.setLabelFormat("%d"); x.setRange(laps[0].number, max(laps[0].number+1, laps[-1].number))
             y = QValueAxis(); y.setTitleText("Czas (s)"); low = min(l.time_ms for l in laps)/1000; high = max(l.time_ms for l in laps)/1000; y.setRange(max(0, low-.5), max(low+.5, high+.5))
@@ -867,6 +1156,8 @@ class Window(QMainWindow):
             self.source_teams = doc["source_teams"]; self.overrides = doc.get("overrides", {}); self.kart_overrides = doc.get("kart_overrides", {})
             self.settings = Settings(**doc.get("settings", {}))
             options = doc.get("analysis_options", {})
+            self.excluded_teams = set(options.get("excluded_teams", [])); self.excluded_drivers = set(options.get("excluded_drivers", []))
+            self.references = {"driver": None, "kart": None}
             self.saved_offsets = options.get("offsets", {})
             self.offset_table.setRowCount(0)
             self.history_paths = doc.get("history_paths", [])
@@ -884,7 +1175,18 @@ class Window(QMainWindow):
 
 
 def main():
-    app = QApplication(sys.argv); app.setStyle("Fusion"); app.setStyleSheet(STYLE)
+    app = QApplication(sys.argv); app.setStyle("Fusion")
+    # Nie dziedzicz ciemnych kolorów pól z ustawień Windows: powierzchnie danych są jasne.
+    palette = QPalette(app.palette())
+    for role, color in ((QPalette.ColorRole.Window, "#ffffff"), (QPalette.ColorRole.WindowText, "#242424"),
+                        (QPalette.ColorRole.Base, "#ffffff"), (QPalette.ColorRole.AlternateBase, "#f8f8f8"),
+                        (QPalette.ColorRole.Text, "#242424"), (QPalette.ColorRole.Button, "#ffffff"),
+                        (QPalette.ColorRole.ButtonText, "#242424"), (QPalette.ColorRole.Highlight, "#d32d32"),
+                        (QPalette.ColorRole.HighlightedText, "#ffffff")):
+        palette.setColor(role, QColor(color))
+    palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Text, QColor("#999999"))
+    palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.ButtonText, QColor("#999999"))
+    app.setPalette(palette); app.setStyleSheet(STYLE)
     window = Window(); window.show()
     return app.exec()
 

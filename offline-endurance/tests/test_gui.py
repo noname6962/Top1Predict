@@ -176,7 +176,7 @@ def test_advanced_gui_populates_model_on_connected_event(qtbot):
     assert w.adjusted_kart_table.rowCount() == 5
     assert w.adjusted_stint_table.rowCount() == 50
     assert "Sprawdzian na" in w.model_info.toPlainText()
-    assert "wartości ujemne" in w.advanced_status.text()
+    assert "Ujemna wartość oznacza szybsze tempo" in w.model_info.toPlainText()
 
 
 def test_history_worker_handles_event_without_comparability(qtbot, tmp_path):
@@ -190,6 +190,101 @@ def test_history_worker_handles_event_without_comparability(qtbot, tmp_path):
     qtbot.waitUntil(lambda: w.history_worker is None, timeout=10000)
     assert "Brak modelu: Test" in w.history_status.text()
     assert w.history_table.rowCount() == 0
+
+
+def test_result_column_filters_combine_with_search_and_sort(qtbot):
+    w = Window(); qtbot.addWidget(w)
+    table = w.driver_table
+    fill(table, [["Ala", 2, "1", 10, 10, "37.000 s", "37.100 s", "37.200 s", "0.100 s", "OK"],
+                 ["Basia", 3, "2", 12, 12, "38.000 s", "38.100 s", "38.200 s", "0.200 s", "OK"],
+                 ["Adam", 4, "3", 14, 14, "39.000 s", "39.100 s", "39.200 s", "0.300 s", "OK"]])
+    table.column_filters[1] = {"values": None, "low": 3, "high": 4}
+    w.apply_result_filter("a")
+    assert [table.isRowHidden(i) for i in range(3)] == [True, False, False]
+    table.sort_header(1); table.sort_header(1)
+    assert [table.item(i, 0).text() for i in range(3) if not table.isRowHidden(i)] == ["Adam", "Basia"]
+    table.clear_filters(); w.apply_result_filter("adam")
+    assert [table.item(i, 0).text() for i in range(3) if not table.isRowHidden(i)] == ["Adam"]
+
+
+def test_each_result_page_shows_its_content_when_opened(qtbot):
+    w = Window(); qtbot.addWidget(w)
+    w.show(); w.show_page(5)
+    for group_index in range(w.result_sidebar.topLevelItemCount()):
+        group = w.result_sidebar.topLevelItem(group_index)
+        for index in range(group.childCount()):
+            entry = group.child(index)
+            w.result_sidebar.setCurrentItem(entry)
+            qtbot.waitUntil(lambda: w.result_pages.currentIndex() == entry.data(0, Qt.ItemDataRole.UserRole))
+            page = w.result_pages.currentWidget()
+            content = page.layout().itemAt(page.layout().count()-1).widget()
+            assert content is not None and content.isVisible(), entry.text(0)
+            assert content.height() > 0, entry.text(0)
+
+
+def test_result_sidebar_is_app_level_and_help_matches_active_table(qtbot):
+    from PySide6.QtWidgets import QLabel, QPushButton
+    w = Window(); qtbot.addWidget(w); w.show()
+    assert w.sidebar_container.isHidden()
+    w.show_page(5)
+    assert w.sidebar_container.isVisible() and not w.step_label.isVisible()
+    assert not w.stack.isAncestorOf(w.result_sidebar)
+    group = w.result_sidebar.topLevelItem(0)
+    w.result_sidebar.setCurrentItem(group.child(0))
+    page = w.result_pages.currentWidget()
+    next(b for b in page.findChildren(QPushButton) if b.text() == "Wyjaśnij wskaźniki").click()
+    text = " ".join(label.text() for label in page.findChildren(QLabel) if label.isVisible())
+    assert "IQR:" in text and "Efekt s/okr.:" not in text and "Koniec − początek:" not in text
+    w.result_sidebar.setCurrentItem(group.child(3))
+    page = w.result_pages.currentWidget()
+    next(b for b in page.findChildren(QPushButton) if b.text() == "Wyjaśnij wskaźniki").click()
+    text = " ".join(label.text() for label in page.findChildren(QLabel) if label.isVisible())
+    assert "Efekt s/okr.:" in text and "IQR:" not in text and "Koniec − początek:" not in text
+    w.show_page(4)
+    assert w.sidebar_container.isHidden() and w.step_label.isVisible()
+
+
+def test_reference_selection_and_exclusion_settings_survive_save(qtbot, tmp_path, monkeypatch):
+    from test_performance import simulated_race
+    w = Window(); qtbot.addWidget(w)
+    w.analyzed = simulated_race()
+    w.start_advanced_analysis({"window_minutes": 5, "offsets": {}, "events": [], "exclude_first_after_change": False, "excluded_stints": []})
+    qtbot.waitUntil(lambda: w.advanced_result is not None, timeout=10000)
+    table = w.adjusted_driver_table
+    available = [r for r in w.advanced_result.drivers if r["enough"]]
+    best = min(available, key=lambda r: r["effect"])["name"]
+    ref_row = next(i for i in range(table.rowCount()) if table.item(i, 0).text() == best)
+    assert table.item(ref_row, 1).text() == "+0.000 s"
+    selected = max(available, key=lambda r: r["effect"])["name"]
+    w.references["driver"] = selected; w.populate_relative("driver")
+    best_row = next(i for i in range(table.rowCount()) if table.item(i, 0).text() == best)
+    assert table.item(best_row, 1).text().startswith("-")
+    fill(w.teams_table, [["A", 1, 10]], True); fill(w.sequence_table, [[10]], True)
+    w.sources = [Source("a.mht", "A", [Lap(i, "Jan", 37000) for i in range(1, 8)])]; w.source_teams = ["A"]
+    w.excluded_teams = {"A"}; w.excluded_drivers = {"Jan"}
+    path = str(tmp_path / "excluded.top1db"); w.save_path = path; w.save_event()
+    restored = Window(); qtbot.addWidget(restored)
+    monkeypatch.setattr("app.QFileDialog.getOpenFileName", lambda *a, **k: (path, ""))
+    restored.open_event()
+    assert restored.excluded_teams == {"A"} and restored.excluded_drivers == {"Jan"}
+
+
+def test_exclusions_recalculate_raw_and_adjusted_without_removing_input(qtbot):
+    from types import SimpleNamespace
+    from test_performance import simulated_race
+    w = Window(); qtbot.addWidget(w)
+    w.analyzed = simulated_race()
+    w.rotation = SimpleNamespace(teams=list(w.analyzed))
+    fill(w.teams_table, [[f"T{i}", i+1, i+1] for i in range(5)], True)
+    w.update_exclusion_lists()
+    for listing, name in ((w.excluded_team_list, "T0"), (w.excluded_driver_list, "D2")):
+        entry = next(listing.item(i) for i in range(listing.count()) if listing.item(i).text() == name)
+        entry.setCheckState(Qt.CheckState.Checked)
+    w.apply_exclusions()
+    qtbot.waitUntil(lambda: w.advanced_result is not None, timeout=10000)
+    assert "T0" in w.analyzed and any(lap.driver == "D2" for laps in w.analyzed.values() for lap in laps)
+    assert all(o.team != "T0" and o.driver != "D2" for o in w.advanced_result.observations)
+    assert all(w.driver_table.item(i, 0).text() != "D2" for i in range(w.driver_table.rowCount()))
 
 
 def test_timeline_marks_user_events(qtbot):

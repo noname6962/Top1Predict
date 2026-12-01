@@ -37,20 +37,26 @@ class Analysis:
     model_available: bool
     diagnostics: dict
     sectors: list[dict] = field(default_factory=list)
+    relative: dict = field(default_factory=dict)
 
 
 def prepare_observations(team_laps, *, window_minutes=5, offsets=None, events=None,
-                         exclude_first_after_change=False, excluded_stints=None):
+                         exclude_first_after_change=False, excluded_stints=None,
+                         excluded_teams=None, excluded_drivers=None):
     """Sumuje WSZYSTKIE czasy przed filtrowaniem, aby postoje nie przesuwały osi czasu."""
     if window_minutes <= 0:
         raise ValueError("Okno czasu musi być dodatnie.")
     offsets, events = offsets or {}, events or []
     excluded_stints = {(row["team"], int(row["stint"])) for row in (excluded_stints or [])}
+    excluded_teams, excluded_drivers = set(excluded_teams or []), set(excluded_drivers or [])
     groups = defaultdict(list)
     warnings = []
     exclusions = Counter()
     teams_per_window = defaultdict(set)
     for team, source_laps in team_laps.items():
+        if team in excluded_teams:
+            exclusions["wyłączony zespół"] += len(source_laps)
+            continue
         laps = sorted(source_laps, key=lambda x: x.number)
         if not laps:
             continue
@@ -72,6 +78,9 @@ def prepare_observations(team_laps, *, window_minutes=5, offsets=None, events=No
             first_of_stint = lap.stint is not None and last_stint is not None and lap.stint != last_stint
             if lap.stint is not None:
                 last_stint = lap.stint
+            if lap.driver in excluded_drivers:
+                exclusions["wyłączony kierowca"] += 1
+                continue
             if not time_valid:
                 exclusions["brak osi czasu"] += 1
                 continue
@@ -108,7 +117,7 @@ def prepare_observations(team_laps, *, window_minutes=5, offsets=None, events=No
             tuple(l.time_ms / 1000 for l in laps), tuple(l.number for l in laps)))
     if any(len(teams) < 2 for teams in teams_per_window.values()):
         warnings.append("Niektóre okna zawierają dane tylko jednego zespołu; trend jest tam słaby lub nieznany.")
-    if len(team_laps) < 2:
+    if len(set(team_laps) - excluded_teams) < 2:
         warnings.append("Do wspólnej oceny czasu i warunków potrzeba co najmniej dwóch zespołów.")
     warnings.append("Czas od startu jest przybliżeniem z sumy okrążeń; porównywalny start zespołów wymaga potwierdzenia.")
     return observations, warnings, dict(exclusions)
@@ -186,9 +195,11 @@ def _sector_summary(team_laps, observations):
             for (team, stint, driver, kart), laps in sorted(grouped.items())]
 
 
-def analyze(team_laps, *, window_minutes=5, offsets=None, events=None, exclude_first_after_change=False, excluded_stints=None):
+def analyze(team_laps, *, window_minutes=5, offsets=None, events=None, exclude_first_after_change=False, excluded_stints=None,
+            excluded_teams=None, excluded_drivers=None):
     obs, warnings, exclusions = prepare_observations(team_laps, window_minutes=window_minutes, offsets=offsets,
-        events=events, exclude_first_after_change=exclude_first_after_change, excluded_stints=excluded_stints)
+        events=events, exclude_first_after_change=exclude_first_after_change, excluded_stints=excluded_stints,
+        excluded_teams=excluded_teams, excluded_drivers=excluded_drivers)
     comparisons = _comparisons(obs)
     sectors = _sector_summary(team_laps, obs)
     teams_by_window = defaultdict(set)
@@ -302,5 +313,15 @@ def analyze(team_laps, *, window_minutes=5, offsets=None, events=None, exclude_f
             "kart_effect": kart_effect, "adjusted": driver_adjusted,
             "start_min": min(o.window for _, o in entries)*window_minutes,
             "end_min": (max(o.window for _, o in entries)+1)*window_minutes})
+    relative = {}
+    for category, values, start in (("driver", drivers, d0), ("kart", karts, k0)):
+        pairs = {}
+        for i, name in enumerate(values):
+            for j, reference in enumerate(values):
+                c = contrast(start, i, len(values)) - contrast(start, j, len(values))
+                effect, low, high = estimate(c)
+                sensitivity = max((abs(float(c @ (other-beta))) for other in cv_betas), default=None)
+                pairs[(name, reference)] = {"effect": effect, "low": low, "high": high, "sensitivity": sensitivity}
+        relative[category] = pairs
     return Analysis(obs, comparisons, result_rows(drivers, "driver"), result_rows(karts, "kart"),
-                    stint_rows, trend, warnings, exclusions, True, diag, sectors)
+                    stint_rows, trend, warnings, exclusions, True, diag, sectors, relative)
