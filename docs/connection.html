@@ -1,0 +1,17 @@
+<!doctype html><html lang="pl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Diagnostyka TOP1</title><style>body{background:#10141b;color:#eff4fc;margin:2rem auto;font:1rem system-ui;max-width:48rem;padding:1rem}pre{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6;color:#bcf849}</style><h1>TOP1 · Test połączenia</h1><p>Odczyt HTTP i kanał Socket.IO. Wystarczy jeden działający kanał. Test zakończy się po 45 sekundach.</p><pre id="log"></pre><script>
+const log=t=>document.querySelector('#log').textContent+=t+'\n'
+const check=(data)=>{let d=data?.data||data;log(JSON.stringify([d.event_name,d.status_string,d.runs?.length,d.timestamp,d.timestamp_socket]))}
+fetch("https://live.racefacer.com/ajax/live-data?slug=top1karting").then(r=>r.json()).then(check).catch(e=>log("HTTP "+e))
+const ws=new WebSocket("wss://live.racefacer.com:3123/socket.io/?EIO=4&transport=websocket")
+ws.onopen=()=>log("ws open")
+ws.onerror=()=>log("ws error")
+ws.onclose=e=>log("closed "+e.code)
+let once=false
+ws.onmessage=({data})=>{
+ if(data.startsWith("0"))ws.send("40")
+ else if(data.startsWith("40")){ws.send('42["join","top1karting"]'); log("joined")}
+ else if(data==="2")ws.send("3")
+ else if(!once&&data.startsWith("42")){const [key,d]=JSON.parse(data.slice(2));log(key);check(d);once=true}
+}
+setTimeout(()=>{ws.close();log('Koniec testu.')},45000)
+</script></html>
