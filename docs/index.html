@@ -1,0 +1,686 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#101419">
+<meta name="referrer" content="no-referrer">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="TOP1 Live">
+<title>TOP1 Live · Endurance 4H</title>
+<style>:root{color-scheme:dark;--bg:#0e1115;--card:#191e25;--edge:#303640;--muted:#aab4c3;--white:#f6f8fb;--lime:#c0f84d;--amber:#ffd071;--cyan:#6ddbe9;--pad:clamp(14px,4.4vw,36px);font:16px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif}
+*{box-sizing:border-box}
+body{margin:0;color:var(--white);background:var(--bg);font-variant-numeric:tabular-nums;padding-bottom:env(safe-area-inset-bottom)}
+body:has(dialog[open]){overflow:hidden}
+.wrap{max-width:980px;margin:auto;padding-inline:var(--pad)}
+button,select{font:inherit;color:inherit;cursor:pointer;background:transparent;border:0;padding:0;min-height:44px;touch-action:manipulation}
+button:hover{color:var(--lime)}
+:focus-visible{outline:2px solid var(--lime);outline-offset:2px}
+button:disabled,select:disabled{opacity:.55;cursor:default}
+a{color:var(--lime);text-underline-offset:4px}
+svg{display:block}
+header{background:#101419;border-bottom:1px solid var(--edge);padding-top:env(safe-area-inset-top)}
+.bar,.tools,.brand,.head,.meta,.section,nav,footer,.line,.actions,.segments,#connection,.rowname{display:flex;align-items:center}
+.bar,.head,.section,footer,.line{justify-content:space-between;gap:12px}
+.bar{height:66px}
+.brand{font:bold italic 1.53rem/1 Arial,sans-serif;letter-spacing:-.08em}
+.brand span{font-size:1.13rem;letter-spacing:-.045em;font-weight:500;align-self:flex-end;margin-bottom:3px}
+.brand svg{color:var(--lime);margin-right:5px;width:32px}
+.tools{gap:10px}
+.icon{display:grid;place-items:center;min-width:42px}
+.icon svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#connection{font-size:.875rem;gap:8px;color:var(--muted);font-weight:600}
+#connection i{display:block;width:8px;height:8px;border-radius:50%;background:currentColor}
+#connection[data-state=live],.good,.pb{color:var(--lime)}
+#connection:is([data-state=paused],[data-state=stale],[data-state=offline]),.warn{color:var(--amber)}
+.summary{padding:30px 0 25px}
+.meta{gap:12px;font-weight:600;letter-spacing:.07em;color:var(--muted);font-size:.8125rem}
+.meta span:first-child{color:var(--lime)}
+#trackClock{margin-left:auto;letter-spacing:.02em}
+.head{padding:20px 0 25px;align-items:flex-start}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(1.63rem,5.6vw,3rem);line-height:1.12;letter-spacing:-.045em}
+h2{font-size:1.15rem;letter-spacing:-.02em}
+h3{font-size:1rem;margin-top:22px}
+p,small,footer{font-size:.875rem;color:var(--muted)}
+p{line-height:1.52;margin-top:6px;overflow-wrap:anywhere}
+.stage{min-width:0}
+#subtitle{max-width:55ch}
+.timer{text-align:right;flex-shrink:0}
+.timer span{display:block;font-size:.81rem;color:var(--muted);margin-bottom:3px}
+.timer strong{font:650 clamp(1.4rem,5vw,2.4rem)/1.1 Consolas,"SFMono-Regular",monospace;letter-spacing:-.055em}
+#program{display:grid;grid-template-columns:1fr 1.35fr 1.14fr;gap:12px}
+#program strong{font-size:.9375rem;display:block;margin-bottom:2px}
+#program small{font-size:.8125rem;display:block}
+.segments{gap:4px;margin-bottom:10px}
+.segments b{background:#3a424e;height:5px;border-radius:2px;flex:1}
+.segments b.on{background:var(--lime)}
+.segments b.done{background:#759f39}
+#notice{background:#282518;color:#ffdd97;font-size:.9rem;line-height:1.5;padding:12px 14px;border-radius:8px;margin-bottom:12px}
+#notice button{display:block;text-decoration:underline;font-weight:bold}
+nav{border-bottom:1px solid var(--edge);gap:clamp(19px,6vw,42px)}
+nav button{color:var(--muted);font-weight:600;min-height:48px;font-size:.98rem;border-bottom:3px solid transparent}
+nav [aria-selected=true]{border-bottom-color:var(--lime);color:var(--lime)}
+.section{margin:12px 0 7px}
+.section .icon{margin-right:-9px;color:var(--muted)}
+#board,.panel{background:var(--card);border-radius:12px;overflow:hidden}
+#pinned{margin-top:20px}
+.pin{background:#202a1a;border:1px solid #536e32;text-align:left;width:100%;padding:14px 18px;border-radius:10px}
+.pin .line{font-size:1.1rem;gap:8px}
+.pin strong,.rowname strong,.ellipsis{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pin small{color:#c3d6af}
+.grid{display:grid;grid-template-columns:2.1rem minmax(0,1fr) 5.3rem 5.3rem 4.7rem 3.2rem;align-items:center;gap:10px;padding:12px 18px;text-align:right;width:100%;font-size:1rem;line-height:1.35}
+.grid>*{min-width:0}
+.grid>:nth-child(2){text-align:left}
+.grid>:first-child{text-align:left}
+.grid:not(.thead){border-top:1px solid var(--edge);min-height:64px}
+.grid small,.line small{font-size:.8125rem;display:block;margin-top:3px}
+.grid .rowname{gap:6px;min-width:0}
+.grid .num{font-family:Consolas,"SFMono-Regular",monospace;letter-spacing:-.045em;white-space:nowrap}
+.grid .pos{color:#aab4c3;font-weight:bold}
+.grid .pos.first{color:var(--lime)}
+.thead{color:var(--muted);font-size:.875rem;font-weight:600;min-height:43px;background:#1f252d}
+.thead button{font-size:inherit;min-height:28px;text-align:right}
+.thead button:first-child{text-align:left}
+.thead .sort{color:var(--lime)}
+.grid.followed{background:#252f1b;box-shadow:inset 3px 0 var(--lime)}
+.grid:hover,.session:hover{background:#222a32}
+.badge{color:var(--amber);font-size:.75rem;font-weight:700}
+.fastest{color:#cda5ff}
+.session{width:100%;padding:16px 18px;text-align:left;border-bottom:1px solid var(--edge)}
+.session .line{margin-bottom:5px}
+.session span{font-size:.875rem}
+.empty{padding:28px 20px;max-width:58ch}
+.empty p{font-size:1rem;line-height:1.55}
+.empty h3{margin:0}
+footer{padding:16px 0 28px}
+dialog{background:var(--card);border:1px solid var(--edge);border-radius:18px;padding:16px 22px 24px;color:var(--white);width:min(94vw,490px);max-height:88dvh;overscroll-behavior:contain}
+dialog::backdrop{background:#03060abf}
+dialog .section{margin:0 0 10px}
+dialog h2{overflow-wrap:anywhere}
+.close{font-size:1.75rem}
+.actions{gap:10px;margin-top:12px}
+.actions button,select,.accent{background:#272e37;border:1px solid #434c59;border-radius:9px;padding:8px 10px;font-size:.9rem;font-weight:600;flex:1}
+select{appearance:none;width:100%;margin-top:10px;padding-right:32px;background:#272e37 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='white' stroke-width='2'%3E%3Cpath d='M4 7l6 6 6-6'/%3E%3C/svg%3E") right 12px center/16px no-repeat}
+.accent{background:var(--lime);color:#18200b;width:100%;margin:16px 0 0}
+.accent:hover{color:#000}
+#metrics .line,#diagnostic .line,.lap{padding:9px 0;border-bottom:1px solid var(--edge);font-size:.938rem}
+.lap{display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:6px;text-align:right}
+.lap>*:first-child{text-align:left}
+.lap small{font-size:.8rem}
+#laplist{max-height:34vh;overflow:auto}
+[hidden]{display:none!important}
+.mobile{display:none!important}
+@media(max-width:620px){
+  .bar{height:57px}.brand{font-size:1.35rem}.brand span{font-size:1rem}.brand svg{width:26px}
+  .tools{gap:6px;margin-right:-7px}.meta{font-size:.75rem;gap:9px}
+  .summary{padding:22px 0 18px}.head{padding:14px 0 20px}
+  #program{grid-template-columns:1fr 1.3fr 1.18fr;gap:8px}
+  #program strong{font-size:.875rem}#program small{font-size:.75rem}
+  #subtitle{font-size:.8125rem}.timer strong{font-size:1.37rem}
+  #board{margin-inline:calc(-1 * var(--pad));border-radius:0}
+  .grid{grid-template-columns:1.4rem minmax(0,1fr) 4.2rem 4.15rem;gap:6px;padding:11px var(--pad);font-size:.95rem}
+  .grid.thead{font-size:.82rem;padding-block:6px}
+  .grid small{font-size:.8rem}.grid .num{font-size:.95rem}
+  .desktop{display:none!important}.mobile{display:block!important}
+  nav{justify-content:space-between;gap:10px}nav button{font-size:.94rem}
+  .section{margin:9px 0 3px}h2{font-size:1.07rem}
+  .session,.empty{padding:15px var(--pad)}
+  footer{font-size:.8125rem}.actions button{font-size:.86rem}
+}
+@media(max-width:369px){
+  .grid{gap:4px;grid-template-columns:1.18rem minmax(0,1fr) 3.9rem 3.9rem}
+  .brand span{display:none}
+  .head{flex-wrap:wrap}
+  #program strong{font-size:.7875rem}
+  .meta{letter-spacing:0}
+  .timer{text-align:left}.timer span{display:inline;margin-right:8px}
+}
+</style>
+</head>
+<body>
+<header><div class="wrap bar">
+  <div class="brand"><svg viewBox="0 0 42 32" width="38" height="32" aria-hidden="true"><path fill="currentColor" d="M12 3h7L9 29H2zm11 0h7L20 29h-7zM34 3h7L31 29h-7z"/></svg>TOP1<span>predict</span></div>
+  <div class="tools"><button id="connection"><i></i><span id="status">Łączenie</span></button>
+  <button id="options" class="icon" aria-label="Ustawienia i połączenie"><svg viewBox="0 0 24 24"><path d="M3 7h5m4 0h9M3 17h10m4 0h4"/><circle cx="10" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></svg></button></div>
+</div></header>
+<main class="wrap">
+  <section class="summary">
+    <div class="meta"><span>TOP1 KARTING</span><span id="day">28 GRU 2026</span><span id="trackClock"></span></div>
+    <div class="head"><div class="stage"><h1 id="phase">Endurance 4H</h1><p id="subtitle">Oczekiwanie na dane toru</p></div>
+    <div class="timer"><span id="clockLabel">Pozostało</span><strong id="remaining">–:–</strong></div></div>
+    <div id="program" aria-label="Harmonogram zawodów">
+      <div id="practice"><div class="segments"><b></b><b></b><b></b><b></b></div><strong>4 treningi</strong><small>12:00–12:30</small></div>
+      <div id="qualifying"><div class="segments"><b></b></div><strong>Kwalifikacje</strong><small>Start zawodów ~12:55</small></div>
+      <div id="race"><div class="segments"><b></b></div><strong>Wyścig 4H</strong><small>Po kwalifikacjach</small></div>
+    </div>
+  </section>
+  <div id="notice" role="status" hidden></div>
+  <nav aria-label="Widok danych"><button data-view="board" aria-selected="true">Klasyfikacja</button><button data-view="karts">Gokarty</button><button data-view="history">Sesje</button></nav>
+  <section id="main">
+    <div id="pinned" hidden></div>
+    <div class="section"><h2 id="boardTitle">Wyniki na torze</h2><button id="refresh" class="icon" aria-label="Połącz ponownie"><svg viewBox="0 0 24 24"><path d="M20 6v5h-5M20 11a8 8 0 1 0-1.6 6"/></svg></button></div>
+    <div id="board"></div>
+  </section>
+  <footer><span id="updated">Czekam na pomiar</span><a target="_blank" rel="noopener noreferrer" href="https://live.racefacer.com/top1karting">RaceFacer</a></footer>
+</main>
+<dialog id="settings">
+  <div class="section"><h2>Ustawienia</h2><button class="icon close" aria-label="Zamknij">×</button></div>
+  <div id="diagnostic"></div>
+  <div class="actions"><button id="reconnect">Połącz ponownie</button><button id="wake">Nie wygaszaj ekranu</button></div>
+  <h3>Etap bieżącej sesji</h3>
+  <p id="reason"></p>
+  <select id="override" aria-label="Etap bieżącej sesji">
+    <option value="">Automatycznie</option><option value="practice1">Trening 1/4</option>
+    <option value="practice2">Trening 2/4</option><option value="practice3">Trening 3/4</option>
+    <option value="practice4">Trening 4/4</option><option value="qualifying">Kwalifikacje</option>
+    <option value="race">Wyścig 4H</option><option value="other">Inna sesja</option>
+  </select>
+  <h3>Zapis na urządzeniu</h3>
+  <p id="storage">Zapis obejmuje tylko odebrane okrążenia. Zostaw tę kartę otwartą na ekranie. Po powrocie połączenie wznowi się automatycznie.</p>
+  <div class="actions"><button id="download">Pobierz JSON</button><button id="clear">Wyczyść zapis</button></div>
+</dialog>
+<dialog id="details">
+  <div class="section"><h2 id="driver"></h2><button class="icon close" aria-label="Zamknij">×</button></div>
+  <div id="metrics"></div>
+  <button class="accent" id="pin">Obserwuj</button>
+  <div id="laps"></div>
+</dialog>
+<script type="module">// Public RaceFacer board. Times of day are always track-local.
+const EVENT_DATE = "2026-12-28";
+const labels = {
+  practice: "Trening", qualifying: "Kwalifikacje", race: "Wyścig 4H",
+  other: "Inna sesja", waiting: "Oczekiwanie", unknown: "Nieznana sesja"
+};
+const warsaw = new Intl.DateTimeFormat("sv-SE", {
+  timeZone:"Europe/Warsaw", year:"numeric", month:"2-digit", day:"2-digit",
+  hour:"2-digit", minute:"2-digit", second:"2-digit", hourCycle:"h23"
+});
+function localTime(ms) {
+  const [day, time] = warsaw.format(ms).split(" ");
+  return {day, time, min:Number(time.slice(0,2))*60+Number(time.slice(3,5))};
+}
+function fold(value) {
+  return String(value??"").toLowerCase().replaceAll("ł","l").normalize("NFD")
+    .replace(/[\u0300-\u036f]/g,"").replace(/\s+/g," ").trim();
+}
+function clean(v) { return ["string","number"].includes(typeof v)?String(v).trim().slice(0,150):""; }
+const yes = v => [true,1,"1","true"].includes(v);
+function natural(v) {
+  return /^\d+$/.test(clean(v)) && Number.isSafeInteger(+v) ? +v : null;
+}
+function duration(raw, display) {
+  if (natural(raw)) return +raw;
+  const s = clean(display).replace(",",".");
+  if (!/^(?:\d+:)?\d+(?:\.\d{1,3})?$/.test(s)) return null;
+  return Math.round(s.split(":").reduce((a,b)=>a*60+Number(b),0)*1000)||null;
+}
+function timestamp(v) {
+  const n=natural(v);
+  return n>1e12?n:n>1e9?n*1000:0;
+}
+function normalize(packet) {
+  if (typeof packet==="string") packet=JSON.parse(packet);
+  const d=packet?.data??packet;
+  if (!Array.isArray(d?.runs) || d.runs.length>500) throw Error("Nieprawidłowa tablica TOP1");
+  const status=fold(d.status_string);
+  const finished=yes(d.is_finished_results)||/^(finished|ended|complete|closed|zakonczon)/.test(status)
+    || (d.runs.length>0&&d.runs.every(r=>r?.run_status==="finished"));
+  const paused=/paused|stopped|red.flag|przerw|suspend/.test(status);
+  const waiting=/waiting|ready|pending|not.started|scheduled|pre.?start|upcoming/.test(status);
+  const seconds=natural(d.time_left_in_seconds)??(
+    /^\d+:\d\d(?::\d\d)?$/.test(d.time_left)?d.time_left.split(":").reduce((t,n)=>t*60+Number(n),0):null
+  );
+  const rows=[];
+  const ids=new Set();
+  for(const a of d.runs) {
+    if(!a || typeof a!=="object") continue;
+    const driver=clean(a.driver_name)||clean(a.name);
+    const team=clean(a.team_name)||clean(a.team);
+    const kart=clean(a.kart_number)||clean(a.kart);
+    const id=clean(a.id)||clean(a.run_id)||team||driver||kart;
+    if(!id||ids.has(id)) continue;
+    ids.add(id);
+    rows.push({id,driver,team,kart,pos:natural(a.pos)||null,
+      laps:natural(a.total_laps),last:duration(a.last_time_raw,a.last_time),
+      best:duration(a.best_time_raw,a.best_time),prev:duration(a.prev_time_raw),
+      s1:duration(a.s1_raw,a.s1),s2:duration(a.s2_raw,a.s2),gap:clean(a.gap),interval:clean(a.int),
+      pits:natural(a.number_of_pits),inPit:yes(a.in_pit),penalty:yes(a.has_penalty)});
+  }
+  if(d.runs.length&&!rows.length) throw Error("Brak identyfikatorów przejazdów");
+  return {name:[clean(d.event_name),clean(d.session_name),clean(d.sub_track_name)].filter(Boolean)
+      .filter((x,i,a)=>a.indexOf(x)===i).join(" · "),
+    sessionId:clean(d.session_id)||clean(d.heat_id),stamp:timestamp(d.timestamp),
+    remaining:seconds,finished,paused,waiting,ranking:fold(d.ranking_key),
+    endurance:yes(d.is_endurance),duration: d.duration_type==="min"?natural(d.total_laps):null,
+    type:fold([d.type,d.session_type,d.run_type].filter(Boolean).join(" ")),
+    rows:rows.sort((a,b)=>(a.pos??999)-(b.pos??999))};
+}
+function classify(frame, when, previous=null) {
+  const {day,min}=localTime(when);
+  const eventDay=day===EVENT_DATE;
+  const training=eventDay && min>=720 && min<750;
+  const nearStart=eventDay && min>=750 && min<840;
+  const during=eventDay && min>=765 && min<=1080;
+  const title=fold(frame.name+" "+frame.type);
+  const four=/\b(?:4\s*(?:h(?:ours?)?|godz\w*)|240\s*min\w*)\b/.test(title)||frame.duration===240;
+  const long=(frame.remaining>10800 && frame.remaining<=14400);
+  const endurance=frame.endurance||/\bendurance\b|druzynow/.test(title);
+  const race=/\b(wyscig\w*|race|final(?:e)?)\b/.test(title);
+  const byTime=/by_time|best|fastest|lap_time/.test(frame.ranking);
+  const place=/position|by_laps|by_distance|by_place|by_last_passing|by_race/.test(frame.ranking);
+  const out=(phase,reason,number=null)=>({phase,reason,number});
+  if(!frame.rows.length&&!frame.name) return out("waiting","Tor nie podał sesji.");
+  if(/final dnia|wynajem|voucher|urodzin|rental|sprint cup/.test(title))
+    return out("other","Nazwa wskazuje na inny przejazd.");
+  // A meeting title can contain '4H' in every phase. The named heat takes priority.
+  if(/\b(?:kwal\w*|kwal\.?|quali\w*|qual\b|czasowk\w*|time trial|super ?pole|q[1-4]?)\b/.test(title))
+    return out("qualifying","Nazwa kwalifikacji w RaceFacer.");
+  if(/\b(?:trening\w*|practi[cs]e|training|warm[ -]?up|rozgrzewk\w*|fp[1-4])\b/.test(title)){
+    const match=title.match(/\b(?:trening\w*|practi[cs]e|training|fp)\s*(?:nr\.?|grupa|gr\.?)?\s*[#.:/-]?\s*([1-4])\b(?!\s*(?:h|godz|min))/)
+      || title.match(/\b([1-4])\.?\s+(?:trening|practice)/);
+    return out("practice","Nazwa treningu w RaceFacer.",match?+match[1]:null);
+  }
+  if(/\b(?:[1-35-9]|1\d|2[0-4])\s*h\b/.test(title)&&!four) return out("other","Inny czas trwania wyścigu.");
+  if((four&&race) || (long&&(endurance||four||race)) || (frame.duration===240&&endurance&&!byTime))
+    return out("race","RaceFacer wskazuje wyścig na cztery godziny.");
+  if(training&&!race&&!place&&!long) return out("practice","Okno treningów i dane przejazdu.");
+  if(nearStart&&byTime&&!race&&!long&&(endurance||four||previous==="practice"||min>=770))
+    return out("qualifying","Szacunek na podstawie pory i klasyfikacji czasowej.");
+  if((four&&endurance&&place) || (during&&(endurance||four||long)&&
+      (place||race||long||(!byTime&&previous==="qualifying"))))
+    return out("race","Klasyfikacja wyścigowa i format endurance.");
+  return out(eventDay&&min>=715&&min<1080?"unknown":"other","Brak jednoznacznego oznaczenia etapu.");
+}
+function emptyState() {return {version:1,sessions:[],current:null,lastStamp:0};}
+function getSession(state) {return state.sessions.find(s=>s.key===state.current);}
+function phaseOf(s) {return s?.manual||s?.phase||"waiting";}
+function isBoundary(session, f) {
+  const b=session.frame;
+  if(b.sessionId&&f.sessionId&&b.sessionId!==f.sessionId) return true;
+  const common=f.rows.filter(r=>b.rows.some(old=>old.id===r.id));
+  const disjoint=b.rows.length&&f.rows.length&&!common.length;
+  const reset=f.rows.length&&f.rows.every(r=>r.laps!=null&&r.laps<=2)&&b.rows.some(r=>r.laps>2);
+  const changed=fold(f.name)!==fold(b.name)&&f.name&&b.name;
+  if(disjoint&&(reset||b.finished||changed||(!b.endurance&&!f.endurance))) return true;
+  if(b.finished&&!f.finished&&(changed||reset||disjoint))return true;
+  return Boolean(reset&&changed);
+}
+function seriesNo(state,s,info,day,min) {
+  if(info.number) return info.number;
+  if(s.number) return s.number;
+  const before=state.sessions.filter(a=>a.key!==s.key&&a.day===day&&phaseOf(a)==="practice");
+  if(!before.length) return day===EVENT_DATE&&min>=718&&min<728?1:null;
+  const last=before.at(-1);
+  // Don't invent which sessions ran while the phone was offline.
+  return last.number&&last.number<4&&s.started-last.seen<150000?last.number+1:null;
+}
+function ingest(state, frame, now=Date.now()) {
+  const at=frame.stamp||now;
+  const {day,min}=localTime(at);
+  if(frame.stamp&&frame.stamp<state.lastStamp) return false;
+  let s=getSession(state);
+  if(!frame.rows.length&&(!frame.name||frame.waiting)) return false;
+  if(s&&s.frame.rows.length&&!frame.rows.length&&!frame.finished) return false;
+  if(!s||day!==s.day||isBoundary(s,frame)){
+    if(frame.rows.length&&state.sessions.some(old=>old!==s&&old.day===day&&old.frame.name===frame.name&&
+       frame.rows.every(r=>old.frame.rows.some(o=>o.id===r.id))&&
+       (!frame.sessionId||frame.sessionId===old.frame.sessionId))) return false;
+    const prev=s?.day===day?phaseOf(s):null;
+    s={key:day+"-"+now+"-"+state.sessions.length,day,started:at,seen:at,previous:prev,
+      number:null,manual:"",history:{},frame:null};
+    state.sessions.push(s);
+    // Keep the 4H programme even when the circuit resumes public runs.
+    if(state.sessions.length>24) {
+      const i=state.sessions.findIndex(a=>a!==s&&["other","unknown","waiting"].includes(phaseOf(a)));
+      state.sessions.splice(i<0?0:i,1);
+    }
+    state.current=s.key;
+  } else {
+    if(s.frame.finished&&!frame.finished) return false;
+    if(!frame.rows.length) frame={...frame,rows:s.frame.rows};
+    if(frame.rows.some(r=>r.laps!=null&&s.frame.rows.some(o=>o.id===r.id&&o.laps>r.laps))) return false;
+  }
+  const info=classify(frame,s.started,s.previous);
+  if(!s.phase||info.phase!=="unknown"&&info.phase!=="other"||s.phase==="unknown"){
+    s.phase=info.phase;
+    s.reason=info.reason;
+  }
+  if(phaseOf(s)==="practice") s.number=seriesNo(state,s,info,day,min);
+  for(const r of frame.rows) {
+    if(!r.laps) continue;
+    const key="run:"+r.id;
+    const h=s.history[key]??={first:r.laps,items:{}};
+    const old=h.items[r.laps];
+    if(!r.last) continue;
+    // The same lap can arrive with a new driver or kart once a stop begins.
+    if(!old||old.ms!==r.last) h.items[r.laps]={ms:r.last,driver:old?.driver??r.driver,
+      kart:old?.kart??r.kart,pit:old?.pit??r.inPit,at:old?.at??at,corrected:Boolean(old)};
+  }
+  const changed=!s.frame||s.frame.finished!==frame.finished||s.frame.remaining!==frame.remaining||
+    s.frame.paused!==frame.paused||s.frame.name!==frame.name||
+    frame.rows.some(r=>!s.frame.rows.some(o=>o.id===r.id&&o.laps===r.laps&&o.last===r.last&&o.inPit===r.inPit));
+  if(changed) s.changed=now;
+  s.seen=at;
+  s.frame=frame;
+  state.lastStamp=frame.stamp||state.lastStamp;
+  return true;
+}
+function stats(s,row) {
+  const h=s.history["run:"+row.id];
+  const laps=Object.entries(h?.items??{}).map(([n,a])=>({...a,n:+n})).reverse();
+  const missing=h?Math.max(0,row.laps-h.first+1-laps.length):0;
+  const before=h?h.first-1:0;
+  const sample=laps.filter(a=>!a.pit&&a.kart===row.kart&&a.driver===row.driver).slice(0,5).map(a=>a.ms).sort((a,b)=>a-b);
+  const mid=Math.floor(sample.length/2);
+  const pace=sample.length>=3?(sample[mid]+sample[Math.floor((sample.length-1)/2)])/2:null;
+  return {laps,missing,before,pace};
+}
+function signal(s, received, now=Date.now()){
+  if(!s||!received) return "offline";
+  if(s.frame.finished) return "finished";
+  if(now-received>45000||now-s.changed>65000||(s.frame.stamp&&now-s.frame.stamp>90000))return "stale";
+  if(s.frame.paused)return "paused";
+  if(s.frame.waiting||!s.frame.rows.length)return "waiting";
+  return "live";
+}
+
+// RaceFacer broadcasts Socket.IO events on the track slug (Engine.IO v4).
+const SNAPSHOT="https://live.racefacer.com/ajax/live-data?slug=top1karting";
+const SOCKET="wss://live.racefacer.com:3123/socket.io/?EIO=4&transport=websocket";
+function onPacket(text,send,receive) {
+  if(typeof text!=="string")return;
+  if(text.startsWith("0")) {send("40");return;}
+  if(text.startsWith("40")) {send('42["join","top1karting"]');return;}
+  if(text.startsWith("2")) {send("3"+text.slice(1));return;}
+  if(text.startsWith("41")||text.startsWith("44"))throw Error("Rozłączono kanał");
+  if(!text.startsWith("42"))return;
+  const [name,value]=JSON.parse(text.slice(2));
+  if(name==="top1karting")receive(value);
+}
+function connect(receive,report,endpoint=SNAPSHOT){
+  let socket,retry,watchdog,poll,abort,stopped=false,attempt=0,failures=0,lastPush=0;
+  function open(){
+    if(stopped)return;
+    let ws;
+    function later(){
+      if(stopped||socket!==ws)return;
+      clearTimeout(watchdog);
+      report("ws","Ponawianie");
+      retry=setTimeout(open,Math.min(30000,1500*2**Math.min(5,attempt++)));
+    }
+    try{ws=new WebSocket(SOCKET);}
+    catch{socket=undefined;later();return;}
+    socket=ws;
+    report("ws","Łączenie");
+    watchdog=setTimeout(()=>ws.close(),12000);
+    ws.onmessage=e=>{
+      if(stopped||ws!==socket)return;
+      clearTimeout(watchdog);
+      watchdog=setTimeout(()=>ws.close(),50000);
+      try{
+        if(e.data.startsWith("40"))report("ws","Połączono");
+        onPacket(e.data,message=>ws.send(message),packet=>{
+          const ok=receive(packet,"Socket.IO");
+          if(ok){attempt=0;lastPush=Date.now();report("ws","Odbiór");}
+        });
+      }catch{report("ws","Błąd danych");ws.close();}
+    };
+    ws.onclose=later;
+    ws.onerror=()=>ws.close();
+  }
+  async function snapshot(){
+    if(stopped)return;
+    const start=Date.now();
+    const ctrl=abort=new AbortController();
+    const timer=setTimeout(()=>ctrl.abort(),8500);
+    try{
+      const res=await fetch(endpoint,{cache:"no-store",credentials:"omit",signal:ctrl.signal,referrerPolicy:"no-referrer"});
+      if(!res.ok)throw Error("HTTP "+res.status);
+      const packet=await res.json();
+      if(stopped)return;
+      if(lastPush<=start) receive(packet,"HTTP");
+      failures=0;
+      report("http","Dostępny");
+    }catch{
+      if(stopped)return;
+      failures++;
+      report("http","Niedostępny");
+    }finally{
+      clearTimeout(timer);
+      if(!stopped){
+        const delay=failures?Math.min(60000,3000*2**Math.min(failures,5)):Date.now()-lastPush<12000?20000:6000;
+        poll=setTimeout(snapshot,delay);
+      }
+    }
+  }
+  open();
+  snapshot();
+  return ()=>{
+    stopped=true;
+    clearTimeout(retry);clearTimeout(watchdog);clearTimeout(poll);
+    abort?.abort();socket?.close();
+  };
+}
+
+
+
+
+const $=id=>document.getElementById(id);
+const esc=v=>String(v??"").replace(/[&<>"']/g,s=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[s]));
+const pad=n=>String(n).padStart(2,"0");
+const lap=v=>!v?"—":(v>=60000?Math.floor(v/60000)+":":"")+((v%60000)/1000).toFixed(3).padStart(6,"0");
+const timer=t=>t==null?"–:–":(t>=3600?pad(Math.floor(t/3600))+":":"")+pad(Math.floor(t/60)%60)+":"+pad(t%60);
+const showName=r=>r.team||r.driver||"Kart "+r.kart;
+const text=(id,x)=>{$(id).textContent=x;};
+const line=(a,b)=>'<div class="line"><span>'+esc(a)+'</span><strong>'+esc(b)+'</strong></div>';
+const title=s=>phaseOf(s)==="practice"?"Trening"+(s.manualNumber||s.number?" "+(s.manualNumber||s.number)+"/4":""):labels[phaseOf(s)];
+const key="top1predict-mobile-4h-v1";
+const link={ws:"Łączenie",http:"Łączenie"};
+let state=emptyState(),follow="",sort="pos",view="board",archive=null,selected=null;
+let received=0,via="",startTime=Date.now(),stopFeed,wake=null,wantsWake=false,lastState="",saveTimer;
+function noStorage(){text("storage","Zapis lokalny jest niedostępny. Pobierz JSON przed zamknięciem karty.");}
+try{
+  const saved=JSON.parse(localStorage.getItem(key));
+  if(saved?.state?.version===1&&Array.isArray(saved.state.sessions)){
+    state=saved.state;follow=saved.follow||"";
+  }
+}catch{noStorage();}
+function save(){
+  clearTimeout(saveTimer);saveTimer=null;
+  try{localStorage.setItem(key,JSON.stringify({state,follow}));}catch{noStorage();}
+}
+function current(){return state.sessions.find(s=>s.key===archive)??getSession(state);}
+function selectedRow(){return current()?.frame.rows.find(r=>r.id===selected);}
+function isFollowed(r){return Boolean(follow)&&fold(showName(r))===follow;}
+function liveState(){
+  const s=getSession(state);
+  if(!received&&Date.now()-startTime<12500)return "connecting";
+  if(!received&&s?.frame.finished)return "finished";
+  return signal(s,received);
+}
+function tick(){
+  const now=Date.now(),loc=localTime(now),s=getSession(state),status=liveState();
+  const statusText={offline:"Brak danych",connecting:"Łączenie",finished:"Zakończono",live:"Na żywo",stale:"Brak zmian",waiting:"Oczekiwanie",paused:"Przerwa"};
+  text("trackClock",loc.time);
+  $("connection").dataset.state=status;text("status",statusText[status]);
+  const active=s&&["practice","race","qualifying"].includes(phaseOf(s));
+  const remain=s?.frame.remaining;
+  let secs=remain;
+  if(status==="live"&&remain!=null)secs=Math.max(0,remain-Math.floor((now-s.changed)/1000));
+  const before=loc.day<EVENT_DATE||loc.day===EVENT_DATE&&loc.min<720;
+  if(!active&&before){text("remaining","12:00");text("clockLabel","Pierwszy trening");}
+  else{text("remaining",timer(secs));text("clockLabel",status==="finished"?"Koniec sesji":status==="live"?"Pozostało":"Czas z toru");}
+  text("updated",received?"Odczyt "+localTime(received).time+" · "+via:s?"Zapis w telefonie":"Czas w Polsce");
+  if(lastState!==status){
+    lastState=status;
+    renderNotice();renderBoard();
+  }
+  if($("settings").open) diagnostic();
+}
+function renderNotice(){
+  const status=liveState(),s=getSession(state);
+  const notices={
+    offline:"Brak aktualnych danych z toru. Połączenie ponowi się automatycznie. Sprawdź zasięg lub otwórz RaceFacer.",
+    stale:"Pomiar nie zmienia się. Poniżej ostatni odczyt. Trwa oczekiwanie na nowe dane.",
+    paused:"Sesja wstrzymana przez tor.",
+    waiting:"Tor przygotowuje przejazd.",
+    connecting:s?"Wczytano zapis z urządzenia. Trwa łączenie z torem.":""
+  };
+  let message=notices[status]||"";
+  if(!message&&s&&phaseOf(s)==="unknown") message="Etap nie jest jednoznaczny. Możesz go wskazać w ustawieniach.";
+  if(!message&&s&&phaseOf(s)==="other")message=status==="finished"?"Na tablicy są wyniki poprzedniej sesji. Czekam na dane z zawodów.":"Na torze trwa inna sesja. Czekam na dane z zawodów.";
+  if(archive)message="Przeglądasz zapis sesji. Odczyt toru działa w tle.";
+  $("notice").hidden=!message;
+  $("notice").innerHTML=esc(message)+(archive?'<button id="back">Wróć do bieżącej sesji</button>':"");
+  if(archive)$("back").onclick=()=>{archive=null;render();};
+}
+function render(){
+  const s=getSession(state),phase=phaseOf(s),active=["practice","race","qualifying"].includes(phase);
+  text("phase",active?title(s):"Endurance 4H");
+  text("subtitle",s?((s.manual?"Ręcznie · ":"")+(s.frame.name||labels[phase])):"Oczekiwanie na dane toru");
+  text("day",active?s.day.split("-").reverse().join("."):"28 GRU 2026");
+  for(const name of ["practice","qualifying","race"]){
+    const hits=state.sessions.filter(a=>a.day===(active?s.day:EVENT_DATE)&&phaseOf(a)===name);
+    $(name).querySelectorAll("b").forEach((el,i)=>{
+      const isHit=a=>name!=="practice"||(a.manualNumber||a.number)===i+1;
+      el.className=hits.includes(s)&&isHit(s)&&!s.frame.finished?"on":hits.some(isHit)?"done":"";
+    });
+  }
+  renderNotice();renderBoard();tick();
+  if($("details").open)renderDetails();
+  if($("settings").open)refreshOverride();
+}
+function renderBoard(){
+  const s=current(),f=s?.frame,rows=f?.rows??[],board=$("board");
+  const history=view==="history",karts=view==="karts";
+  const watched=rows.find(isFollowed);
+  $("pinned").hidden=!watched||history;
+  if(watched&&!history){
+    const a=stats(s,watched);
+    $("pinned").innerHTML='<button class="pin" data-row="'+esc(watched.id)+'"><div class="line"><strong>P'+(watched.pos||"–")+' · '+esc(showName(watched))+'</strong><b>#'+esc(watched.kart||"–")+'</b></div><small>Ostatnie '+lap(watched.last)+' · Tempo '+lap(a.pace)+' · Pit '+(watched.pits??"–")+'</small></button>';
+  }
+  text("boardTitle",history?"Zapisane sesje":archive?title(s)+" · "+localTime(s.started).time.slice(0,5):
+    karts?"Czasy gokartów":(s&&s.frame.finished?"Wyniki końcowe":liveState()==="live"?"Na torze":"Ostatnia tablica")+(rows.length?" · "+rows.length:""));
+  if(history){
+    board.innerHTML=state.sessions.slice().reverse().map(a=>'<button class="session" data-session="'+esc(a.key)+'"><div class="line"><strong>'+esc(title(a))+'</strong><small>'+a.day.slice(5).split("-").reverse().join(".")+" · "+localTime(a.started).time.slice(0,5)+'</small></div><span>'+esc(a.frame.name||"Bez nazwy")+'</span><small style="display:block;margin-top:5px">'+a.frame.rows.length+' na tablicy · '+(a.frame.finished?"Zakończono":a.key===state.current?"Bieżąca sesja":"Zapis częściowy")+'</small></button>').join("")||'<div class="empty">Nie zapisano jeszcze sesji.</div>';
+    return;
+  }
+  if(!rows.length){
+    board.innerHTML='<div class="empty"><h3>Oczekiwanie na pierwsze czasy</h3><p>Wyniki pojawią się po odebraniu danych z TOP1. Zostaw kartę otwartą. Dotknij zawodnika, by śledzić jego okrążenia.</p></div>';return;
+  }
+  const sorted=[...rows].sort((a,b)=>sort==="kart"?a.kart.localeCompare(b.kart,"pl",{numeric:true}):(a[sort]||Infinity)-(b[sort]||Infinity));
+  const fastest=Math.min(...rows.map(r=>r.best||Infinity));
+  const head=(key,label)=>'<button data-sort="'+key+'" class="'+(key===sort?"sort":"")+'">'+label+'</button>';
+  let html='<div class="grid thead">'+head(karts?"kart":"pos",karts?"Nr":"P")+'<span>'+(karts?"Załoga":"Zawodnik")+'</span>'+head("last","Ostatnie")+head("best","Rekord")+'<span class="desktop">Strata</span><span class="desktop">Okr.</span></div>';
+  for(const r of sorted){
+    const label=showName(r);
+    const driver=r.driver&&fold(label)!==fold(r.driver)?r.driver:"";
+    const note=(karts?"P"+(r.pos||"–"):"#"+(r.kart||"–"))+(driver?" · "+driver:"")+(r.pits?" · "+r.pits+" pit":"");
+    html+='<button class="grid '+(isFollowed(r)?"followed":"")+'" data-row="'+esc(r.id)+'"><span class="pos '+(r.pos===1?"first":"")+'">'+esc(karts?r.kart:r.pos||"–")+'</span>'+
+      '<span><span class="rowname"><strong>'+esc(label)+'</strong>'+(r.inPit?'<b class="badge">PIT</b>':r.penalty?'<b class="badge">KARA</b>':"")+'</span><small class="ellipsis">'+esc(note)+'</small></span>'+
+      '<span class="num '+(r.last&&r.last===r.best?"pb":"")+'">'+lap(r.last)+'<small class="mobile">'+(r.laps??"–")+' okr.</small></span>'+
+      '<span class="num '+(r.best===fastest?"fastest":"")+'">'+lap(r.best)+'<small class="mobile ellipsis">'+esc(r.gap||"—")+'</small></span>'+
+      '<span class="desktop ellipsis">'+esc(r.gap||"—")+'</span><span class="desktop">'+(r.laps??"–")+'</span></button>';
+  }
+  if(board.innerHTML!==html)board.innerHTML=html;
+}
+function renderDetails(){
+  const r=selectedRow(),s=current();
+  if(!r){$("details").close();return;}
+  const a=stats(s,r);
+  text("driver",showName(r));
+  $("metrics").innerHTML=line("Pozycja / gokart","P"+(r.pos||"–")+" / #"+(r.kart||"–"))+
+    (r.driver&&r.driver!==showName(r)?line("Kierowca",r.driver):"")+
+    line("Ostatnie / najlepsze",lap(r.last)+" / "+lap(r.best))+line("Strata / odstęp",(r.gap||"—")+" / "+(r.interval||"—"))+
+    line("S1 / S2",lap(r.s1)+" / "+lap(r.s2))+line("Pit stopy",(r.pits??"—")+(r.inPit?" · W PIT":""))+
+    line("Tempo · mediana",lap(a.pace))+'<p>Ostatnie 3–5 zapisanych czasów tego kierowcy w tym gokarcie, poza pobytem w pit lane.</p>';
+  text("pin",isFollowed(r)?"Przestań obserwować":"Obserwuj na górze");
+  const before=$("laplist")?.scrollTop||0;
+  $("laps").innerHTML='<h3>Okrążenia · '+a.laps.length+'</h3><p>Przed połączeniem '+a.before+' · Brakujące czasy '+a.missing+'</p>'+
+    '<div class="lap"><small>Okr.</small><small>Kart</small><small>Czas</small><small>Do PB</small></div><div id="laplist">'+
+    a.laps.map(l=>'<div class="lap"><span>'+l.n+(l.pit?" PIT":"")+'</span><span>'+esc(l.kart||"–")+'</span><strong>'+lap(l.ms)+'</strong><span>'+(r.best?((l.ms>=r.best?"+":"")+((l.ms-r.best)/1000).toFixed(3)):"—")+'</span></div>').join("")+'</div>';
+  $("laplist").scrollTop=before;
+}
+function diagnostic(){
+  const s=getSession(state);
+  $("diagnostic").innerHTML=line("Kanał TOP1",link.ws)+line("Odczyt HTTP",link.http)+line("Ostatni odbiór",received?localTime(received).time:"—")+
+    line("Czas źródła",s?.frame.stamp?localTime(s.frame.stamp).time:"—");
+}
+function refreshOverride(){
+  const s=getSession(state);
+  $("override").disabled=!s;
+  $("override").value=s?.manual==="practice"?"practice"+s.manualNumber:s?.manual||"";
+  text("reason",s?(s.frame.name+" · "+s.reason):"Najpierw poczekaj na dane z toru.");
+}
+$("connection").onclick=$("options").onclick=()=>{diagnostic();refreshOverride();$("settings").showModal();};
+document.querySelectorAll(".close").forEach(el=>el.onclick=()=>el.closest("dialog").close());
+$("override").onchange=e=>{
+  const s=getSession(state);if(!s)return;
+  s.manual=e.target.value.replace(/\d$/,"");s.manualNumber=Number(e.target.value.at(-1))||null;
+  save();render();$("settings").close();
+};
+document.querySelector("nav").onclick=e=>{
+  const value=e.target.dataset.view;if(!value)return;
+  view=value;sort=view==="karts"?"kart":"pos";
+  if(view==="history")archive=null;
+  document.querySelectorAll("[data-view]").forEach(b=>b.setAttribute("aria-selected",String(b.dataset.view===view)));
+  render();
+};
+$("main").onclick=e=>{
+  const b=e.target.closest("button");if(!b)return;
+  const {row,sort:col,session}=b.dataset;
+  if(col){sort=col;renderBoard();}
+  if(row){selected=row;renderDetails();$("details").showModal();$("details").scrollTop=0;$("laplist").scrollTop=0;}
+  if(session){
+    archive=session===state.current?null:session;
+    document.querySelector('[data-view="board"]').click();window.scrollTo(0,0);
+  }
+};
+$("pin").onclick=()=>{
+  const r=selectedRow();if(r)follow=isFollowed(r)?"":fold(showName(r));
+  save();renderBoard();$("details").close();
+};
+$("download").onclick=()=>{
+  const url=URL.createObjectURL(new Blob([JSON.stringify(state)],{type:"application/json"}));
+  const a=document.createElement("a");a.href=url;a.download="TOP1-"+localTime(Date.now()).day+".json";a.click();
+  setTimeout(()=>URL.revokeObjectURL(url),2000);
+};
+$("clear").onclick=()=>{
+  if(!confirm("Usunąć zapisane sesje z tego urządzenia?"))return;
+  state=emptyState();archive=null;received=0;follow="";save();$("settings").close();restart();
+};
+async function setWake(){
+  try{
+    if(wake)await wake.release();
+    wake=wantsWake?await navigator.wakeLock.request("screen"):null;
+    text("wake",wake?"Zezwól na wygaszanie":"Nie wygaszaj ekranu");
+  }catch{wantsWake=false;text("wake","Funkcja niedostępna");}
+}
+$("wake").onclick=()=>{wantsWake=!wantsWake;setWake();};
+function restart(){
+  stopFeed?.();startTime=Date.now();received=0;
+  link.ws=link.http="Łączenie";
+  const endpoint=location.protocol==="http:"&&location.port==="8787"?"/api/timing":SNAPSHOT;
+  stopFeed=connect((packet,channel)=>{
+    const frame=normalize(packet),now=Date.now();
+    const previous=state.current;
+    if(!ingest(state,frame,now))return false;
+    if(previous!==state.current&&$("details").open&&!archive)$("details").close();
+    received=now;via=channel;
+    if(!saveTimer)saveTimer=setTimeout(save,4000);
+    render();return true;
+  },(key,value)=>{link[key]=value;},endpoint);
+  render();
+}
+$("reconnect").onclick=$("refresh").onclick=()=>{if($("settings").open)$("settings").close();restart();};
+document.addEventListener("visibilitychange",()=>{
+  if(document.hidden)save();
+  else{if(wantsWake)setWake();restart();}
+});
+window.addEventListener("online",restart);
+window.addEventListener("pagehide",save);
+window.addEventListener("pageshow",e=>{if(e.persisted)restart();});
+setInterval(tick,1000);restart();
+</script>
+</body></html>
