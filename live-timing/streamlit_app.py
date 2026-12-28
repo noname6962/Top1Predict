@@ -1166,6 +1166,16 @@ def live():
         if not failed and not empty:
             st.info("Oczekiwanie na pierwszy pomiar.")
         return
+    # Only public race timing from the shared monitor, never a viewer's local backup.
+    with st.expander("Eksport rundy do historii"):
+        import hashlib
+        from dataclasses import asdict
+        code = st.text_input("Kod eksportu", type="password", key="export_token")
+        if hashlib.sha256(code.encode()).hexdigest() == "55f4532d144ebb7b09e6aff530a83b7ffb70f279aa10831d77c124d924c4c6b5":
+            packet = [asdict(h) for h in heats if h.stage in (*RACES, PRACTICE, QUALIFYING)
+                      and local(h.started).date() == DAY]
+            st.download_button("Pobierz okrążenia JSON", json.dumps(packet, ensure_ascii=False),
+                               file_name="top1-2026-12-28.json", mime="application/json", on_click="ignore")
     heat = heats[-1]
     b = heat.board
     stale = (now - heat.changed > 75 or now - received > 30 or
