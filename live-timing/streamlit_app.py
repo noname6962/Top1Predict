@@ -17,7 +17,7 @@ import sys
 import threading
 import time
 import unicodedata
-from collections import deque
+from collections import defaultdict, deque
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from pathlib import Path
@@ -590,6 +590,85 @@ def fit_karts(records, team_event, ballast_stints, finished):
     return result, counts
 
 
+def practice_scores(heats):
+    """One vote per run and kart, with a separate baseline for each training."""
+    samples = []
+    raw = defaultdict(list)
+    for heat in heats:
+        groups = defaultdict(list)
+        for uid, history in heat.history.items():
+            for n, (ms, kart, name, pit, named, *_) in history.items():
+                k = kart_no(kart)
+                if not k or pit or n <= 1 or not 20_000 <= ms <= 90_000:
+                    continue
+                who = " ".join(name.casefold().split()) if named or not heat.board.endurance else ""
+                if who in ("guest", "driver", "unknown", "kierowca", "brak", "n/a"):
+                    who = ""
+                groups[uid, k, who].append(ms)
+        runs = []
+        for (uid, k, who), times in groups.items():
+            base = median(sorted(times)[:max(1, int(len(times)*.8))])
+            clean = [t for t in times if -5000 <= t-base < 10000]
+            if clean:
+                runs.append((k, who, median(clean), len(clean)))
+        # A single kart provides raw pace, but no comparison with the field.
+        per_kart = defaultdict(list)
+        for k, who, ms, count in runs:
+            per_kart[k].append(ms)
+        center = median(median(v) for v in per_kart.values()) if len(per_kart) > 1 else None
+        for k, who, ms, count in runs:
+            raw[k].append((heat.key, who, ms, count, ms-center if center is not None else None))
+            samples.append((heat.key, k, who, ms))
+
+    # Estimate separate driver, session and kart effects only if the crossed
+    # assignments identify them. Never use a team as a substitute for a driver.
+    adjusted = {}
+    drivers = sorted({s[2] for s in samples})
+    sessions = sorted({s[0] for s in samples})
+    karts = sorted(raw)
+    width = len(drivers) + len(sessions) + len(karts) - 2
+    if (len(karts) >= 2 and "" not in drivers and 2 <= len(drivers) <= 100
+            and width <= 180 and width <= len(samples) <= 500):
+        x = np.array([[float(who == d) for d in drivers] +
+                      [float(h == s) for s in sessions[1:]] +
+                      [float(k == kart) for kart in karts[1:]]
+                      for h, k, who, ms in samples])
+        try:
+            beta, _, rank, _ = np.linalg.lstsq(x, [s[3] for s in samples], rcond=None)
+            if rank == width:
+                effects = np.r_[0., beta[-(len(karts)-1):]]
+                adjusted = dict(zip(karts, effects - np.mean(effects)))
+        except np.linalg.LinAlgError:
+            pass
+
+    rows = []
+    for k, values in raw.items():
+        differences = [v[4] for v in values if v[4] is not None]
+        score = adjusted.get(k) if adjusted else (median(differences) if differences else None)
+        rows.append((k, score, median(v[2] for v in values), sum(v[3] for v in values),
+                     len({v[0] for v in values}), len({v[1] for v in values if v[1]})))
+    rows.sort(key=lambda r: (r[1] is None, r[1] or 0, r[2], r[0]))
+    return rows, bool(adjusted)
+
+
+def render_practice(heats):
+    rows, adjusted = practice_scores(heats)
+    st.subheader("Treningi · wstępny ranking gokartów")
+    st.caption(f"Sesje z pomiarem {len(heats)}/4 · Gokarty {len(rows)} · Okrążenia {sum(r[3] for r in rows)}")
+    if not rows:
+        st.info("Czekam na pierwsze okrążenie po starcie. Zostaw kartę otwartą.")
+        return
+    if adjusted:
+        st.caption("Wstępna korekta kierowcy i sesji. Δ względem średniego gokarta w s/okr. Mniej = szybciej.")
+    else:
+        st.caption("Δ względem mediany w danym treningu, w s/okr. Mniej = szybciej. Za mało przesiadek lub danych do oddzielenia kierowców.")
+    table([{"P": i if delta is not None else None, "Kart": k,
+            "Δ s/okr.": f"{delta/1000:+.3f}" if delta is not None else "—",
+            "Tempo": lap(ms), "Okr.": count, "Sesje": sessions, "Kierowcy": drivers or None}
+           for i, (k, delta, ms, count, sessions, drivers) in enumerate(rows, 1)])
+    st.caption("Tempo to mediana temp przejazdów. Bez pierwszego okrążenia i postojów. Przy pojedynczym pomiarze wynik jest orientacyjny.")
+
+
 def render_ranking(heat, race, archive=False):
     st.subheader("Ranking gokartów")
     if not HAS_CORE:
@@ -636,7 +715,7 @@ def render_ranking(heat, race, archive=False):
     elif d["components"] > 1:
         st.info(f"Potrzebne są przesiadki. Kierowcy i gokarty tworzą jeszcze {d['components']} osobnych grup.")
     elif d["observations"] < 8 or d["stints"] < 8:
-        st.info("Trwa zbieranie wspólnych przejazdów. Potrzeba co najmniej 8 stintów i 8 obserwacji w oknach porównawczych.")
+        st.info("Pełny model potrzebuje 8 stintów łącznie w całej stawce i 8 obserwacji w oknach porównawczych.")
     elif not result.model_available:
         st.info("Przy tych zmianach kierowców i gokartów nie można jeszcze rozdzielić ich wpływu od warunków na torze.")
     else:
@@ -657,7 +736,7 @@ def render_ranking(heat, race, archive=False):
                     "Okr.": r["laps"], "Wystarczająca próba": r["enough"]} for r in ranked])
 
 
-def render_rows(heat, race, archive=False):
+def render_rows(heat, race, practices=(), archive=False):
     rows = heat.board.rows
     lookup = {r.uid: r for r in rows}
     ids = sorted(lookup)
@@ -674,7 +753,14 @@ def render_rows(heat, race, archive=False):
     view = st.segmented_control("Klasyfikacja", ["Pozycje", "Gokarty", "Sektory"],
                                 default="Pozycje", label_visibility="collapsed", key="view")
     if view == "Gokarty":
-        render_ranking(heat, race, archive)
+        in_practice = bool(practices and practices[-1].key == heat.key)
+        if in_practice:
+            render_practice(practices)
+        else:
+            if practices:
+                with st.expander("Wyniki treningów", expanded=not race):
+                    render_practice(practices)
+            render_ranking(heat, race, archive)
         with st.expander("Surowe czasy załóg"):
             st.caption("Rekord załogi może pochodzić z jazdy innym gokartem.")
             table([{"Załoga": r.team, "Aktualny kart": r.kart, "Rekord załogi": lap(r.best),
@@ -731,7 +817,14 @@ def live():
         st.warning("Pomiar nie zmienia się. Poniżej ostatnie znane wyniki.")
     leader = max((r.count or 0 for r in b.rows), default=0)
     st.text(f"Zegar toru  {clock(b.remaining)}    ·    Okr. {leader}    ·    Załóg {len(b.rows)}")
-    render_rows(heat, heading == RACE)
+    # Keep the training comparison available after the board switches to qualifying.
+    if manual in CHOICES[1:]:
+        st.session_state["stage_fix_" + str(heat.key)] = manual
+    else:
+        st.session_state.pop("stage_fix_" + str(heat.key), None)
+    practices = [h for h in heats if local(h.started).date() == DAY and
+                 st.session_state.get("stage_fix_" + str(h.key), h.label).startswith(PRACTICE)][-4:]
+    render_rows(heat, heading == RACE, practices)
     if len(heats) > 1:
         with st.expander("Poprzednie sesje"):
             previous = {h.key: h for h in reversed(heats[:-1])}
