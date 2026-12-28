@@ -2,7 +2,9 @@
 import sys
 import tempfile
 import session_store
-import numpy
+import racefacer_history
+import prior_sessions
+import numpy  # Load once, before temporarily patching sys.modules.
 import unittest
 from dataclasses import replace
 from pathlib import Path
@@ -66,3 +68,125 @@ class RestartTest(unittest.TestCase):
         self.assertEqual(app.model_input(got), app.model_input(m.heats[0]))
         self.assertLess(got.key, 0)
         self.assertFalse(app.prior_sessions.unpack('{"broken":4}', app, m.heats[1]))
+
+
+def live_3h(n=78, kart="18", pits=1):
+    b = board(uid=app.racefacer_history.RESTART_ID)
+    row = replace(b.rows[0],uid="24111", count=n, last=36903, kart=kart, driver="Second", pits=pits)
+    m = app.Monitor()
+    m.ingest(replace(b,rows=(row,)), NOW)
+    return m, row
+
+
+def results(n=78):
+    rows = [["#", "Driver", "Lap Time", "S1", "S2"]]
+    for i in range(n,0,-1):
+        name = "First" if i <= 36 else "Second" if i <= 83 else "Third"
+        t = {1:"49.404",36:"1:07.073",37:"39.429",78:"36.903",83:"1:06.962",84:"39.306"}.get(i,"37.000")
+        rows.append([str(i), name, t, "2147483.647" if i==37 else "19.600",
+                     "-2147445.00-218" if i==37 else "17.400"])
+    return rows
+
+
+class BackfillTest(unittest.TestCase):
+    def test_merge_and_idempotency(self):
+        monitor, r = live_3h()
+        old = monitor.heats[-1]
+        new = app.merge_laps(old,r,r.team,results())
+        self.assertEqual(len(old.history[r.uid]),1)
+        self.assertEqual(app.racefacer_history.gaps(new),{})
+        h = new.history[r.uid]
+        self.assertEqual(list(h),list(range(1,79)))
+        self.assertEqual(h[35][1],"3")
+        self.assertEqual(h[38][1],"18")
+        self.assertEqual(h[36][0],67073)
+        self.assertTrue(h[36][3] and h[37][3])
+        self.assertEqual(h[37][6:8],(None,None))
+        self.assertEqual(h[78],old.history[r.uid][78])
+        self.assertIs(app.merge_laps(new,r,r.team,results()),new)
+        self.assertEqual(app.pace(new,r),37000)
+        result, counts = app.fit_karts(app.model_input(new),True,0,False)
+        self.assertEqual(counts['gaps'],0)
+        self.assertEqual(counts['no_clock'],0)
+        self.assertEqual({d.lap.kart for d in result.decisions if d.eligible},{3,18})
+        self.assertFalse(any(d.eligible for d in result.decisions if d.lap.number in (1,36,37)))
+
+    def test_new_gaps_and_delayed_results(self):
+        m, row = live_3h()
+        heat = app.merge_laps(m.heats[-1],row,row.team,results())
+        m.heats[-1]=heat
+        row2=replace(row, count=100, last=37000, pits=2, kart="5", driver="Third")
+        m.ingest(replace(heat.board,rows=(row2,)),NOW+850)
+        next_heat = m.heats[-1]
+        self.assertEqual(app.racefacer_history.gaps(next_heat),{row.uid:21})
+        restored = app.merge_laps(next_heat,row2,row.team,results(100))
+        self.assertEqual(len(restored.history[row.uid]),100)
+        self.assertEqual(restored.history[row.uid][35][1],"3")
+        self.assertEqual(restored.history[row.uid][82][1],"18")
+        self.assertEqual(restored.history[row.uid][86][1],"5")
+        self.assertEqual(restored.history[row.uid][78],heat.history[row.uid][78])
+        late = app.merge_laps(replace(next_heat,history={row.uid:{i:restored.history[row.uid][i] for i in [78,100]}}),row,row.team,results())
+        self.assertEqual(max(late.history[row.uid]),100)
+        self.assertEqual(app.racefacer_history.gaps(late),{row.uid:21})
+
+    def test_reject_wrong_team_and_conflicting_overlap(self):
+        m,r = live_3h()
+        h = m.heats[-1]
+        self.assertIs(app.merge_laps(h,r,"Different team",results()),h)
+        data = results()
+        data[1][2]="34.001"
+        self.assertIs(app.merge_laps(h,r,r.team,data),h)
+        self.assertIs(app.merge_laps(h,r,r.team,[]),h)
+
+    def test_no_blind_assignment_after_kart_change(self):
+        m,r = live_3h(kart="99")
+        h = app.merge_laps(m.heats[-1],r,r.team,results())
+        self.assertEqual(h.history[r.uid][10][1],"—")
+        self.assertEqual(h.history[r.uid][50][1],"99")
+        self.assertEqual(app.prepare_laps(app.model_input(h),True)[2]["no_kart"],36)
+
+    def test_repeated_auto_recovery_and_stale_results(self):
+        from racefacer_history import Recovery
+        m,r = live_3h()
+        h=m.heats[-1]
+        rec=Recovery()
+        def fake(targets, emit):
+            for target in targets:
+                emit(target,target.team,results(target.count))
+        with patch.object(app.racefacer_history,"scan",side_effect=fake) as scan:
+            def drain(h):
+                for _ in range(100):
+                    h=rec.update(h,True,app.merge_laps)
+                    if not rec.batch:
+                        return h
+                    app.time.sleep(.01)
+                self.fail("worker did not finish")
+            h=drain(h)
+            self.assertEqual(rec.recovered,77)
+            self.assertEqual(scan.call_count,1)
+            rec.update(h,True,app.merge_laps)
+            self.assertEqual(scan.call_count,1)
+            reduced=h.history[r.uid].copy()
+            del reduced[42]
+            h=drain(replace(h,history={r.uid:reduced}))
+            self.assertEqual(scan.call_count,2)
+            self.assertEqual(rec.recovered,78)
+            self.assertFalse(app.racefacer_history.gaps(h))
+            rec.update(m.heats[-1],True,app.merge_laps)
+            newer=replace(m.heats[-1],key=99)
+            self.assertIs(rec.update(newer,False,app.merge_laps),newer)
+
+    def test_incomplete_table_retries(self):
+        import racefacer_history as rf
+        m,r=live_3h()
+        rec=rf.Recovery()
+        from queue import SimpleQueue
+        q=SimpleQueue()
+        h=m.heats[-1]
+        rec.batch=rf.Batch(h.key,h.board.uid,[r],q)
+        q.put((r,r.team,results()[:-3]))
+        q.put(None)
+        new=rec.update(h,True,app.merge_laps)
+        self.assertEqual(rf.gaps(new),{r.uid:3})
+        self.assertGreater(rec.retry_at,app.time.monotonic())
+        self.assertIsNone(rec.batch)
