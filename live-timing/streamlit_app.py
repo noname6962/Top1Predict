@@ -426,9 +426,11 @@ def merge_laps(heat, row, title, cells):
             if not kart and stint == len(blocks) and not row.in_pit:
                 kart, source = row.kart, "stint"
         for i in block:
-            if i in saved:
+            # A partial response may have brought the time without enough
+            # context to infer the kart. Only revisit these unassigned imports.
+            if i in saved and (len(saved[i]) <= 8 or kart_no(saved[i][1])):
                 continue
-            ms, explicit, name, pit, named, elapsed, s1, s2 = merged[i]
+            ms, explicit, name, pit, named, elapsed, s1, s2 = merged[i][:8]
             marked = pit or i in stops or ms >= baseline + 10000
             tag = "RaceFacer" if explicit != "—" or not kart else "RaceFacer · " + source
             merged[i] = (ms, explicit if explicit != "—" else kart or "—", name, marked,
@@ -826,7 +828,7 @@ def render_practice(heats):
     st.caption("Tempo to mediana temp przejazdów. Bez pierwszego okrążenia i postojów. Przy pojedynczym pomiarze wynik jest orientacyjny.")
 
 
-def provisional_scores(heat, practices, result, earlier=()):
+def provisional_scores(heat, practices, result, earlier=(), used=None):
     """Compare within each practice and each shared 5-minute race window."""
     windows = defaultdict(list)
     identities, crews = defaultdict(set), defaultdict(set)
@@ -875,6 +877,8 @@ def provisional_scores(heat, practices, result, earlier=()):
             continue
         center = median(median(v) for v in by_kart.values())
         racing = key in race_keys
+        if used is not None:
+            used[key] = used.get(key, 0) + sum(run[3] for run in runs)
         for k, who, ms, n in runs:
             counts[k][int(racing)] += n
             if who and who not in ambiguous:
@@ -930,16 +934,18 @@ def render_provisional(heat, practices, result, previous=()):
             teams, offsets, _ = prepare_laps(model_input(h), True)
             decisions = select_laps(teams, offsets=offsets, exclude_first_after_change=True).decisions
             earlier.append((h, decisions))
-    rows = provisional_scores(heat, practices, result, earlier)
+    used = {}
+    rows = provisional_scores(heat, practices, result, earlier, used)
     if not rows:
         st.caption("Wstępny ranking pojawi się po czystych okrążeniach dwóch gokartów w tym samym treningu lub oknie wyścigu.")
         return
     training = sum(r[2] for r in rows)
-    racing = sum(r[3] for r in rows)
+    old_n = sum(used.get(h.key, 0) for h, _ in earlier)
+    current_n = used.get(heat.key, 0)
     st.markdown("**Prognoza tempa gokartów**")
-    st.caption(f"Treningi · {training} okr.   Wyścigi · {racing} okr.   Δ względem średniej w s/okr. Mniej = szybciej.")
-    if earlier:
-        st.caption("Wliczam przerwany wyścig 4H. Każda sesja ma oddzielny zegar i osobne okna porównania.")
+    sources = (f"4H · {old_n} okr.   3H · {current_n} okr." if heat.stage == RESUMED
+               else f"Wyścig · {current_n} okr.")
+    st.caption(f"Treningi · {training} okr.   {sources}   Δ względem średniej w s/okr. Mniej = szybciej.")
     if any(r[4] for r in rows):
         st.caption("Częściowa korekta kierowcy tylko dla oznaczonych gokartów. Pozostałe wyniki obejmują tempo kierowcy.")
     else:
@@ -1154,7 +1160,8 @@ def live():
         except Exception:
             st.caption("Kopia przeglądarki niedostępna. Korzystam z sesji serwera.")
         device = any(h.key < 0 for h in [*practices, *previous_races])
-        st.caption(f"Do prognozy · treningi {len(practices)}/4 · 4H {len(previous_races)} · 3H"
+        prior_status = "4H zapisany" if previous_races else "brak zapisu 4H"
+        st.caption(f"Sesje · treningi {len(practices)}/4 · {prior_status} · 3H"
                    + (" · z kopią przeglądarki" if device else ""))
     render_rows(heat, heading in RACES, practices, previous=previous_races)
     if len(heats) > 1:
@@ -1182,7 +1189,7 @@ def live():
 
 
 def main():
-    st.set_page_config(page_title="TOP1 Live · 4H", page_icon="🏁", layout="centered",
+    st.set_page_config(page_title="TOP1 Live · Endurance", page_icon="🏁", layout="centered",
                        initial_sidebar_state="collapsed")
     st.title("TOP1 · Endurance")
     st.caption("28.12.2026 · Wrocław · czas polski")

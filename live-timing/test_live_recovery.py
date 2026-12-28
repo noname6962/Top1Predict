@@ -190,3 +190,38 @@ class BackfillTest(unittest.TestCase):
         self.assertEqual(rf.gaps(new),{r.uid:3})
         self.assertGreater(rec.retry_at,app.time.monotonic())
         self.assertIsNone(rec.batch)
+
+    def test_partial_then_full_recovers_kart_but_keeps_live_times(self):
+        m,r=live_3h()
+        h=m.heats[-1]
+        partial=app.merge_laps(h,r,r.team,results()[:-3])
+        self.assertEqual(partial.history[r.uid][30][1],"—")
+        full=app.merge_laps(partial,r,r.team,results())
+        self.assertEqual(full.history[r.uid][30][1],"3")
+        self.assertEqual(full.history[r.uid][78],h.history[r.uid][78])
+        self.assertEqual(full.history[r.uid][30][0],partial.history[r.uid][30][0])
+        self.assertFalse(app.racefacer_history.gaps(full))
+
+    def test_read_again_after_tab_was_closed(self):
+        m,r=live_3h()
+        new=replace(r,count=89,last=37081,pits=2,kart="5",driver="Third")
+        b=replace(m.heats[-1].board,rows=(new,))
+        data=results(89)
+        data[1][2]="37.081"
+        def scan(targets, emit):
+            emit(targets[0],r.team,data)
+        with tempfile.TemporaryDirectory() as d, patch.object(session_store,"CACHE",Path(d)/'state.json'), patch.object(app.time, "time", return_value=NOW+420), patch.object(app, "fetch_board",return_value=b), patch.object(racefacer_history,"scan",side_effect=scan) as mock_scan:
+            m.read()
+            for _ in range(100):
+                if not m.recovery.batch:
+                    break
+                app.time.sleep(.01)
+                m.read()
+            self.assertEqual(mock_scan.call_count,1)
+            h=m.heats[-1]
+            self.assertEqual(len(h.history[r.uid]),89)
+            self.assertEqual([h.history[r.uid][i][1] for i in [31,45,87]],["3","18","5"])
+            restored=app.Monitor()
+            restored.read()
+            self.assertEqual(restored.heats[-1].history,h.history)
+            self.assertEqual(mock_scan.call_count,1)
