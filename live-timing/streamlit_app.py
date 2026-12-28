@@ -3,7 +3,7 @@
 Uruchomienie: streamlit run streamlit_app.py
 Na Streamlit Community Cloud uruchom live-timing/streamlit_app.py z repozytorium.
 Ranking korzysta z offline-endurance/analysis_core i NumPy.
-Odczyt działa, gdy jest otwarta karta. Pamięć procesu jest tymczasowa.
+Odczyt działa, gdy jest otwarta karta. Kopia sesji jest lokalna dla instancji.
 """
 
 from __future__ import annotations
@@ -26,6 +26,8 @@ from zoneinfo import ZoneInfo
 
 import streamlit as st
 import numpy as np
+
+import session_store
 
 # The deployed repository has two sibling directories. A desktop checkout
 # may already have analysis_core at its root. Never import from a URL.
@@ -56,9 +58,11 @@ MAX_ROWS = 80
 MAX_LAPS = 800
 MAX_SESSIONS = 12
 PRACTICE, QUALIFYING, RACE = "Trening", "Kwalifikacje", "Wyścig 4H"
+RESUMED = "Wyścig 3H · wznowienie"
+RACES = (RACE, RESUMED)
 UNKNOWN, OTHER = "Etap nieustalony", "Inna sesja"
 AUTO = "Automatycznie"
-CHOICES = (AUTO, *(f"Trening {i}/4" for i in range(1, 5)), QUALIFYING, RACE, OTHER)
+CHOICES = (AUTO, *(f"Trening {i}/4" for i in range(1, 5)), QUALIFYING, RACE, RESUMED, OTHER)
 
 
 def local(ts):
@@ -199,7 +203,7 @@ def parse(payload, now):
             number(r.get("total_laps"), MAX_LAPS), lap_ms(r, "last_time"),
             lap_ms(r, "best_time"), lap_ms(r, "s1"), lap_ms(r, "s2"),
             gap(r.get("gap")), gap(r.get("int")), number(r.get("number_of_pits"), 999),
-            yes(r.get("in_pit")), yes(r.get("has_penalty")), total_ms(r),
+            yes(r.get("in_pit")) or yes(r.get("is_in_pit")), yes(r.get("has_penalty")), total_ms(r),
             bool(driver and ((team_label and fold(driver) != fold(team_label))
                              or (not team_label and explicit))),
         ))
@@ -224,11 +228,11 @@ def parse(payload, now):
         if isinstance(left, str) and re.fullmatch(r"(?:[0-9]{1,2}:)?[0-5][0-9]:[0-5][0-9]", left):
             remaining = sum(int(n) * 60**i for i, n in enumerate(reversed(left.split(":"))))
     name = " · ".join(dict.fromkeys(x for x in (
-        plain(d.get("event_name"), 120), plain(d.get("session_name")), plain(d.get("sub_track_name"))
+        plain(d.get("event_name"), 120), plain(d.get("session_name")) or plain(d.get("stage_label")), plain(d.get("sub_track_name"))
     ) if x))
     kind = " ".join(plain(d.get(k), 32) for k in ("type", "session_type", "run_type"))
     return Board(
-        name, ident(d.get("session_id")) or ident(d.get("heat_id")), kind,
+        name, ident(d.get("race_heat_uuid")) or ident(d.get("session_id")) or ident(d.get("heat_id")), kind,
         fold(plain(d.get("ranking_key"), 40)), yes(d.get("is_endurance")),
         number(d.get("total_laps"), 1440) if d.get("duration_type") == "min" else None,
         remaining, stamp or None, status, tuple(sorted(rows, key=lambda r: r.position or 1000)),
@@ -297,6 +301,9 @@ def phase(board, started, previous=None):
         nr = (re.search(r"\b(?:trening\w*|practi[cs]e|training|fp)\s*(?:nr\.?|grupa|gr\.?)?\s*[#./-]?\s*([1-4])\b(?!\s*(?:h|godz|min))", title)
               or re.search(r"\b([1-4])\.?\s+(?:trening|practice)", title))
         return PRACTICE, int(nr[1]) if nr else None, "Nazwa sesji"
+    three = board.minutes == 180 or re.search(r"\b(?:3\s*h(?:ours?)?|180\s*min\w*)\b", title)
+    if today and three and endurance and not by_time and (race or by_laps or board.minutes == 180):
+        return RESUMED, None, "Wznowione zawody TOP1 po przerwaniu 4H"
     if re.search(r"\b(?:[1-35-9]|1\d|2[0-4])\s*h\b", title) and not four:
         return OTHER, None, "Inny dystans czasowy"
     if (four and race) or (long_race and (endurance or four or race)) or (board.minutes == 240 and endurance and not by_time):
@@ -334,6 +341,8 @@ class Heat:
 def different(old, new):
     if old.uid and new.uid and old.uid != new.uid:
         return True
+    if old.minutes == 240 and new.minutes == 180:
+        return True
     shared = {r.uid for r in old.rows}.intersection(r.uid for r in new.rows)
     reset = (any((r.count or 0) > 2 for r in old.rows) and bool(new.rows)
              and all(r.count is not None and r.count <= 2 for r in new.rows))
@@ -352,6 +361,37 @@ class Monitor:
         self.next_poll = self.last_ok = self.serial = self.last_stamp = 0
         self.error = False
         self.empty = False
+
+    def restore_once(self):
+        # Do not discard snapshots still held by the previous deployed version.
+        if getattr(self, "restored", False):
+            return
+        self.restored = True
+        self.disk_error = False
+        self.checkpoint_at = 0
+        if not self.heats:
+            try:
+                saved = session_store.restore(Heat, Board, Row)
+                self.heats.extend(h for h in saved if local(h.started).date() == local(time.time()).date())
+                if self.heats:
+                    self.serial = self.heats[-1].key
+                    self.last_ok = self.heats[-1].seen
+                    self.last_stamp = self.heats[-1].board.stamp or 0
+            except (OSError, ValueError, TypeError, KeyError, AttributeError, OverflowError, RecursionError):
+                self.disk_error = True
+        for i, h in enumerate(self.heats):
+            if h.stage == OTHER and phase(h.board, h.started)[0] == RESUMED:
+                self.heats[i] = replace(h, stage=RESUMED, reason="Wznowienie po przerwaniu 4H")
+
+    def save(self):
+        if not self.heats or time.monotonic() < self.checkpoint_at:
+            return
+        try:
+            session_store.checkpoint(self.heats)
+            self.disk_error = False
+        except (OSError, ValueError, TypeError, AttributeError):
+            self.disk_error = True
+        self.checkpoint_at = time.monotonic() + 10
 
     def ingest(self, b, now):
         if b.stamp and b.stamp < self.last_stamp:
@@ -426,6 +466,7 @@ class Monitor:
 
     def read(self):
         with self.lock:
+            Monitor.restore_once(self)
             if time.monotonic() >= self.next_poll:
                 try:
                     board = fetch_board()
@@ -436,6 +477,7 @@ class Monitor:
                 except (OSError, http.client.HTTPException, ValueError, OverflowError, RecursionError):
                     self.error = True
                 self.next_poll = time.monotonic() + (8 if self.error else 4)
+            Monitor.save(self)
             return tuple(self.heats), self.last_ok, self.error, self.empty
 
 
@@ -603,7 +645,7 @@ def fit_karts(records, team_event, ballast_stints, finished):
     # Both modes fit the same central estimate. The desktop fast mode limits
     # leave-one-stint-out refits to six until the finish.
     result = analyze(teams, window_minutes=5, offsets=offsets, ballast_rule=rule,
-                     apply_ballast=bool(rule), all_stints=finished)
+                     apply_ballast=bool(rule), all_stints=finished, exclude_first_after_change=True)
     return result, counts
 
 
@@ -690,7 +732,7 @@ def render_practice(heats):
     st.caption("Tempo to mediana temp przejazdów. Bez pierwszego okrążenia i postojów. Przy pojedynczym pomiarze wynik jest orientacyjny.")
 
 
-def provisional_scores(heat, practices, result):
+def provisional_scores(heat, practices, result, earlier=()):
     """Compare within each practice and each shared 5-minute race window."""
     windows = defaultdict(list)
     identities, crews = defaultdict(set), defaultdict(set)
@@ -713,16 +755,19 @@ def provisional_scores(heat, practices, result):
 
     # Use the same classified laps as the desktop analysis. Unknown drivers
     # contribute only raw pace and never become a synthetic shared driver.
-    groups = defaultdict(list)
-    for d in result.decisions:
-        l = d.lap
-        if (l.kind == "normal" and l.kart and d.window is not None
-                and 20_000 <= l.time_ms <= 90_000
-                and (d.eligible or (not l.driver and d.reasons == ("brak kierowcy, stintu lub gokarta",)))):
-            groups[d.window, d.team, l.stint, l.kart, l.driver].append(l.time_ms)
-    labels = {r.uid: fold(r.team) for r in heat.board.rows}
-    for (window, uid, stint, k, driver), times in groups.items():
-        add(heat, labels, window, uid, k, driver.partition(":")[2], median(times), len(times))
+    race_keys = {heat.key}
+    for session, decisions in [*earlier, (heat, result.decisions)]:
+        race_keys.add(session.key)
+        groups = defaultdict(list)
+        for d in decisions:
+            l = d.lap
+            if (l.kind == "normal" and l.kart and d.window is not None
+                    and 20_000 <= l.time_ms <= 90_000
+                    and (d.eligible or (not l.driver and d.reasons == ("brak kierowcy, stintu lub gokarta",)))):
+                groups[d.window, d.team, l.stint, l.kart, l.driver].append(l.time_ms)
+        labels = {r.uid: fold(r.team) for r in session.board.rows}
+        for (window, uid, stint, k, driver), times in groups.items():
+            add(session, labels, window, uid, k, driver.partition(":")[2], median(times), len(times))
 
     ambiguous = {who for (_, who), ids in identities.items() if len(ids) > 1}
     ambiguous.update(who for who, teams in crews.items() if len(teams) > 1)
@@ -735,7 +780,7 @@ def provisional_scores(heat, practices, result):
         if len(by_kart) < 2:
             continue
         center = median(median(v) for v in by_kart.values())
-        racing = key == heat.key
+        racing = key in race_keys
         for k, who, ms, n in runs:
             counts[k][int(racing)] += n
             if who and who not in ambiguous:
@@ -782,27 +827,36 @@ def provisional_scores(heat, practices, result):
                    for k, i in kart_col.items()), key=lambda r: (r[1], r[0]))
 
 
-def render_provisional(heat, practices, result):
-    rows = provisional_scores(heat, practices, result)
+def render_provisional(heat, practices, result, previous=()):
+    from analysis_core.selection import select_laps
+
+    earlier = []
+    for h in previous:
+        if h.key < heat.key and local(h.started).date() == local(heat.started).date():
+            teams, offsets, _ = prepare_laps(model_input(h), True)
+            decisions = select_laps(teams, offsets=offsets, exclude_first_after_change=True).decisions
+            earlier.append((h, decisions))
+    rows = provisional_scores(heat, practices, result, earlier)
     if not rows:
-        st.caption("Wstępny ranking pojawi się po czystych okrążeniach dwóch gokartów w tym samym treningu lub oknie 4H.")
+        st.caption("Wstępny ranking pojawi się po czystych okrążeniach dwóch gokartów w tym samym treningu lub oknie wyścigu.")
         return
     training = sum(r[2] for r in rows)
     racing = sum(r[3] for r in rows)
-    st.markdown("**Wstępny ranking · treningi + 4H**" if training and racing else
-                "**Wstępny ranking · treningi**" if training else "**Wstępny ranking · 4H**")
-    st.caption(f"Okrążenia z treningów {training} · z wyścigu {racing}. Δ względem średniej w s/okr. Mniej = szybciej.")
+    st.markdown("**Prognoza tempa gokartów**")
+    st.caption(f"Treningi · {training} okr.   Wyścigi · {racing} okr.   Δ względem średniej w s/okr. Mniej = szybciej.")
+    if earlier:
+        st.caption("Wliczam przerwany wyścig 4H. Każda sesja ma oddzielny zegar i osobne okna porównania.")
     if any(r[4] for r in rows):
         st.caption("Częściowa korekta kierowcy tylko dla oznaczonych gokartów. Pozostałe wyniki obejmują tempo kierowcy.")
     else:
         st.caption("Na razie widzisz łączne tempo kierowcy i gokarta. Do korekty potrzebne są przesiadki.")
-    table([{"P": i, "Kart": k, "Δ s/okr.": f"{score:+.3f}", "Okr. 4H": race_n,
+    table([{"P": i, "Kart": k, "Δ s/okr.": f"{score:+.3f}", "Okr. wyśc.": race_n,
             "Okr. tren.": train_n, "Korekta kierowcy": "częściowa" if adjusted else "brak"}
            for i, (k, score, train_n, race_n, adjusted) in enumerate(rows, 1)])
-    st.caption("Porównuję mediany w każdym treningu i w 5-minutowych odcinkach wyścigu. Okrążenie 4H ma wagę dwóch treningowych. Bez korekty balastu.")
+    st.caption("Porównuję mediany w każdym treningu i w 5-minutowych odcinkach wyścigu. Okrążenie wyścigowe ma wagę dwóch treningowych. Bez korekty balastu.")
 
 
-def render_ranking(heat, race, archive=False, practices=()):
+def render_ranking(heat, race, archive=False, practices=(), previous=()):
     st.subheader("Ranking gokartów")
     if not HAS_CORE:
         st.error("Brakuje katalogu offline-endurance/analysis_core w repozytorium. Ranking jest niedostępny.")
@@ -815,11 +869,11 @@ def render_ranking(heat, race, archive=False, practices=()):
                        key="reference_" + prefix, horizontal=True)
         if race:
             if st.checkbox("Jeden stint 100 kg na zespół, pozostałe 90 kg",
-                           value=True, key="ballast_" + prefix):
+                           value=heat.stage != RESUMED, key="ballast_" + prefix):
                 plan = st.selectbox("Planowana liczba stintów na zespół", tuple(range(2, 17)),
                                     index=6, key="plan_" + prefix)
                 ballast = plan if type(plan) is int and 2 <= plan <= 16 else 0
-                st.caption("Domyślnie 8 jak w poprzednim 4H. Wyłącz, jeśli regulamin jest inny.")
+                st.caption("Włącz tylko przy zgodności z regulaminem bieżącej sesji.")
     try:
         result, counts = fit_karts(model_input(heat), team_event, ballast, heat.board.status == "finished")
     except (ValueError, ArithmeticError, np.linalg.LinAlgError):
@@ -832,20 +886,18 @@ def render_ranking(heat, race, archive=False, practices=()):
         choice = st.selectbox("Gokart odniesienia", available, key="kart_ref_" + prefix)
     reference, ranked = comparison_rows(result, "kart", reference=choice, group=ref == "Średnia grupy")
     eligible = [r for r in ranked if r["effect"] is not None]
+    if race:
+        render_provisional(heat, practices, result, previous)
     if len(eligible) >= 2:
-        st.markdown("**Pełny model · tylko wyścig 4H**" if race else "**Pełny model sesji**")
+        st.markdown("**Pełny model · bieżąca sesja**" if race else "**Pełny model sesji**")
         st.caption("Wpływ gokarta po korekcie kierowcy i zmian tempa stawki. Mniej = szybciej.")
         st.caption("Względem średniej grupy" if reference is None else f"Względem gokarta #{reference}")
         table([{"P": i, "Kart": r["name"], "Δ s/okr.": f"{r['effect']:+.3f}",
                 "Kierowcy": r["counterparts"], "Stinty": r["stints"], "Okr.": r["laps"],
                 "Przedział 95%": (f"{r['low']:+.3f} do {r['high']:+.3f}" if r["low"] is not None else "—")}
                for i, r in enumerate(eligible, 1)])
-        if race:
-            with st.expander("Wstępny ranking z treningami"):
-                render_provisional(heat, practices, result)
     elif race:
-        render_provisional(heat, practices, result)
-        st.markdown("**Pełny model · tylko wyścig 4H**")
+        st.markdown("**Pełny model · bieżąca sesja**")
     if len(eligible) < 2:
         ranking_status(result, counts)
     st.caption(f"{MODEL_VERSION} · Kierowcy {d['drivers']} · Gokarty {d['karts']} · Stinty {d['stints']} · Wspólne okna 5 min {d['windows']}")
@@ -882,7 +934,7 @@ def ranking_status(result, counts):
         st.info("Do porównania potrzeba przynajmniej dwóch gokartów z co najmniej dwoma kierowcami i dwoma stintami każdy.")
 
 
-def render_rows(heat, race, practices=(), archive=False):
+def render_rows(heat, race, practices=(), archive=False, previous=()):
     rows = heat.board.rows
     lookup = {r.uid: r for r in rows}
     ids = sorted(lookup)
@@ -906,7 +958,7 @@ def render_rows(heat, race, practices=(), archive=False):
             if practices:
                 with st.expander("Wyniki treningów", expanded=not race):
                     render_practice(practices)
-            render_ranking(heat, race, archive, practices)
+            render_ranking(heat, race, archive, practices, previous)
         with st.expander("Surowe czasy załóg"):
             st.caption("Rekord załogi może pochodzić z jazdy innym gokartem.")
             table([{"Załoga": r.team, "Aktualny kart": r.kart, "Rekord załogi": lap(r.best),
@@ -972,7 +1024,9 @@ def live():
         st.session_state.pop("stage_fix_" + str(heat.key), None)
     practices = [h for h in heats if local(h.started).date() == DAY and
                  st.session_state.get("stage_fix_" + str(h.key), h.label).startswith(PRACTICE)][-4:]
-    render_rows(heat, heading == RACE, practices)
+    previous_races = [h for h in heats[:-1] if local(h.started).date() == DAY and
+                      st.session_state.get("stage_fix_" + str(h.key), h.stage) == RACE] if heading == RESUMED else []
+    render_rows(heat, heading in RACES, practices, previous=previous_races)
     if len(heats) > 1:
         with st.expander("Poprzednie sesje"):
             previous = {h.key: h for h in reversed(heats[:-1])}
@@ -985,17 +1039,18 @@ def live():
                 table([{"P": r.position, "Załoga": r.team, "Kart": r.kart, "Rekord": lap(r.best),
                         "Okr.": r.count, "Strata": r.gap} for r in old.board.rows])
                 if st.checkbox("Pokaż ranking tej sesji", key="show_previous_ranking"):
-                    render_ranking(old, old.stage == RACE, archive=True)
-    st.caption("Źródło danych · RaceFacer → pamięć Streamlit. Bez połączenia z bazą. Historia jest wspólna dla widzów i znika po restarcie serwera.")
-    st.caption("Zostaw aplikację otwartą podczas zawodów. Zapis obejmuje tylko odebrane pomiary.")
+                    render_ranking(old, old.stage in RACES, archive=True)
+    if monitor().disk_error:
+        st.warning("Brak lokalnej kopii sesji. Dane dostępne w pamięci procesu.")
+    st.caption("RaceFacer · lokalna kopia sesji na tej instancji Streamlit. Wymiana instancji może usunąć kopię.")
 
 
 def main():
     st.set_page_config(page_title="TOP1 Live · 4H", page_icon="🏁", layout="centered",
                        initial_sidebar_state="collapsed")
-    st.title("TOP1 · Endurance 4H")
+    st.title("TOP1 · Endurance")
     st.caption("28.12.2026 · Wrocław · czas polski")
-    st.caption("4 treningi 12:00–12:30 · Start zawodów ok. 12:55 · Kwalifikacje i wyścig 4H")
+    st.caption("Treningi · wyścig 4H przerwany · wznowienie 3H")
     live()
     st.link_button("Tablica RaceFacer", "https://live.racefacer.com/top1karting")
 
