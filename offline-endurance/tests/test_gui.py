@@ -6,6 +6,99 @@ from analysis_core.rotation import InputError
 from analysis_core.models import Lap, Source
 
 
+def test_weather_view_independent_of_event_and_handles_scenarios(qtbot, tmp_path, monkeypatch):
+    import sys
+    from types import SimpleNamespace
+    from PySide6.QtWidgets import QPushButton
+    import app
+
+    calls = []
+
+    def dashboard(path, *, temp_c, rh_pct):
+        calls.append((path, temp_c, rh_pct))
+        if path.name == "broken.db":
+            raise ValueError("Invalid SQLite file")
+        return dict(summary=[{"sesja": "3H", "okrążenia": 32, "pogoda": 30, "czyste": 28}],
+                    hourly=[{"godzina": "16:00", "temp_c": 7.8, "rh_pct": 87.6, "źródło": "IMGW"}],
+                    predictions=[dict(kierowca="A", gokart="22", tempo_s=38.13, korekta_s=-0.11,
+                                      tryb="pogoda", stinty=20)],
+                    validation=dict(rounds=9, weather_mae_ms=57, driver_accuracy=.8, driver_pairs=10),
+                    mode="Wariant testowy")
+
+    monkeypatch.setitem(sys.modules, "top1_history.pipeline", SimpleNamespace(dashboard=dashboard))
+    monkeypatch.setattr(app, "__file__", str(tmp_path / "app.py"))
+    window = Window()
+    qtbot.addWidget(window)
+    window.event_name.setText("Test")
+    next(b for b in window.findChildren(QPushButton) if b.text() == "Prognozy i pogoda").click()
+    w = window.weather_dialog
+    assert w.path.text() == str(tmp_path / "private" / "top1.sqlite")
+    assert not calls and "Brak pliku" in w.status.text()
+    db = tmp_path / "other.sqlite"
+    db.touch()
+    monkeypatch.setattr(app.QFileDialog, "getOpenFileName", lambda *args: (str(db), ""))
+    w.choose()
+    qtbot.waitUntil(lambda: w.worker is None)
+    assert calls == [(db, None, None)]
+    assert w.summary.item(0, 1).text() == "32"
+    assert w.hourly.item(0, 3).text() == "IMGW"
+    assert w.predictions.item(0, 3).text() == "-0.11"
+    assert w.validation.item(5, 1).text() == "0.057 s"
+    qtbot.keyClicks(w.temp, "9,5")
+    assert w.predictions.rowCount() == 0
+    w.humidity.setText("105")
+    w.reload()
+    assert len(calls) == 1 and "100%" in w.status.text()
+    w.humidity.setText("81")
+    w.reload()
+    qtbot.waitUntil(lambda: w.worker is None)
+    assert calls[-1] == (db, 9.5, 81.)
+    w.reset_scenario()
+    qtbot.waitUntil(lambda: w.worker is None)
+    assert calls[-1] == (db, None, None)
+    db = tmp_path / "broken.db"
+    db.touch()
+    w.choose()
+    qtbot.waitUntil(lambda: w.worker is None)
+    assert "Invalid SQLite file" in w.status.text() and w.predictions.rowCount() == 0
+    assert w.controls.isEnabled()
+    w.close()
+    assert window.stack.currentIndex() == 0 and window.event_name.text() == "Test"
+
+
+def test_weather_view_reads_real_sqlite_without_writes(qtbot, tmp_path):
+    from app import WeatherDialog
+    from top1_history.store import import_day
+    start = "2024-12-28T11:00:00+00:00"
+    seen = "2024-12-28T11:10:00+00:00"
+    laps = [dict(run_id="r", team="A", lap_number=n, duration_ms=42000,
+                 driver="Jan", kart="8", stint=1, observed_at=seen,
+                 weather_hour=start, kind="normal", pit=False) for n in (1, 2, 3)]
+    race = dict(session_id="test", event_id="e-2024-12-28", started_at=start,
+                ended_at=seen, stage="race", name="4H", laps=laps)
+    sample = dict(station="W", valid_at=start, available_at=seen, temp_c=8.0,
+                  rh_pct=80., source="test", kind="outdoor")
+    db = tmp_path / "top1.sqlite"
+    import_day(db, [race], [sample])
+    before = db.read_bytes()
+    view = WeatherDialog(None)
+    qtbot.addWidget(view)
+    view.path.setText(str(db))
+    view.reload()
+    qtbot.waitUntil(lambda: view.worker is None)
+    assert db.read_bytes() == before
+    assert view.predictions.rowCount() == 1
+    assert view.predictions.item(0, 0).text() == "Jan"
+    assert view.predictions.item(0, 4).text() == "Bazowy"
+    assert view.predictions.item(0, 6).text() == "2024-12-28"
+    assert view.summary.item(0, 2).text() == "3"
+    assert view.hourly.rowCount() == 1
+    view.search.setText("Trening")
+    assert view.predictions.isRowHidden(0)
+    view.clear_search()
+    assert not view.predictions.isRowHidden(0)
+
+
 def test_gui_endurance_flow_and_correction(qtbot):
     w = Window(); qtbot.addWidget(w)
     w.event_name.setText("Test")

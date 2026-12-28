@@ -1152,6 +1152,54 @@ def prior_backup(heat, practices, races):
     return practices, races
 
 
+
+@st.cache_data(show_spinner=False, max_entries=2, ttl=3600)
+def archived_forecast(packet):
+    from datetime import timezone
+    from top1_history.meteo import weather28
+    from top1_history.round28 import archived_sessions
+    from top1_history.pipeline import forecast
+    sessions = archived_sessions(json.loads(packet))
+    laps = [dict(l, **{k:s[k] for k in ("name","event_id","session_id","started_at","stage")})
+            for s in sessions for l in s["laps"]]
+    return forecast(laps, weather28(), as_of=datetime.now(timezone.utc))
+
+
+def render_weather(heats):
+    import os
+    from dataclasses import asdict
+    from top1_history.meteo import weather28
+    with st.expander("Pogoda i prognozy · 28 grudnia"):
+        st.caption("Wrocław · Open-Meteo · warunki na zewnątrz. Temperatura i wilgotność w hali nie były mierzone.")
+        table([{"Godz. PL":t.strftime("%H:%M"), "°C":w["temp_c"], "Wilg. %":w["rh_pct"]}
+               for w in weather28()
+               if 12 <= (t:=datetime.fromisoformat(w["valid_at"]).astimezone(POLAND)).hour <= 17])
+        st.link_button("Źródło danych pogodowych", "https://open-meteo.com/")
+        if not st.checkbox("Pokaż prognozy z kopii rundy", key="show_weather_predictions"):
+            return
+        packet = json.dumps([asdict(h) for h in heats if h.stage in (*RACES, PRACTICE, QUALIFYING)
+                             and local(h.started).date()==DAY], ensure_ascii=False)
+        # Optional owner-only export. No credentials or private DB in the repository.
+        if os.environ.get("TOP1_EXPORT_CODE"):
+            from secrets import compare_digest
+            code = st.text_input("Kod eksportu",type="password",key="owner_export")
+            if code and compare_digest(code.encode(),os.environ["TOP1_EXPORT_CODE"].encode()):
+                st.download_button("Pobierz okrążenia JSON",packet,file_name="top1-2026-12-28.json",
+                                   mime="application/json",on_click="ignore")
+        try:
+            result = archived_forecast(packet)
+        except (ValueError, KeyError, TypeError, IndexError):
+            st.info("Brakuje wymaganej kopii rundy na serwerze. Pełniejsza historia jest w lokalnej bazie.")
+            return
+        st.caption("Kopia częściowa do 17:24 · treningi 2–4 oraz przejazdy 4H i 3H. "
+                   "Prognoza po zawodach, minimum dwa czyste okrążenia na stint.")
+        st.write(result["mode"])
+        table(result["summary"])
+        stage = st.radio("Pary kierowca i gokart", ["Wyścig","Trening"], horizontal=True)
+        rows = [r for r in result["predictions"] if r["etap"]==("race" if stage=="Wyścig" else "practice")]
+        table([{"Kierowca":r["kierowca"], "Kart":r["gokart"], "Tempo s":r["tempo_s"],
+                "Pogoda s":r["korekta_s"], "Stinty":r["stinty"]} for r in sorted(rows,key=lambda x:x["tempo_s"])])
+
 @st.fragment(run_every=5)
 def live():
     # A hot deployment can retain a Monitor instance from an older module.
@@ -1162,20 +1210,12 @@ def live():
         st.warning("Brak świeżego odczytu z TOP1. Ponawiam połączenie. Widoczne wyniki mogą być nieaktualne.")
     elif empty:
         st.info("Tor nie publikuje teraz przejazdu. Oczekiwanie na kolejną sesję.")
+    if HAS_CORE:
+        render_weather(heats)
     if not heats:
         if not failed and not empty:
             st.info("Oczekiwanie na pierwszy pomiar.")
         return
-    # Only public race timing from the shared monitor, never a viewer's local backup.
-    with st.expander("Eksport rundy do historii"):
-        import hashlib
-        from dataclasses import asdict
-        code = st.text_input("Kod eksportu", type="password", key="export_token")
-        if hashlib.sha256(code.encode()).hexdigest() == "55f4532d144ebb7b09e6aff530a83b7ffb70f279aa10831d77c124d924c4c6b5":
-            packet = [asdict(h) for h in heats if h.stage in (*RACES, PRACTICE, QUALIFYING)
-                      and local(h.started).date() == DAY]
-            st.download_button("Pobierz okrążenia JSON", json.dumps(packet, ensure_ascii=False),
-                               file_name="top1-2026-12-28.json", mime="application/json", on_click="ignore")
     heat = heats[-1]
     b = heat.board
     stale = (now - heat.changed > 75 or now - received > 30 or

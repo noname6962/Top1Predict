@@ -139,8 +139,8 @@ def test_jackknife_interval_is_computed_from_stint_refits():
     from unittest.mock import patch
     fits = []
     fit = performance._fit_robust
-    def record(*args):
-        beta, weights = fit(*args)
+    def record(*args, **kwargs):
+        beta, weights = fit(*args, **kwargs)
         fits.append(beta.copy())
         return beta, weights
     with patch.object(performance, "_fit_robust", record):

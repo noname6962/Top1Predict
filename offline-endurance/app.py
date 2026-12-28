@@ -14,7 +14,7 @@ if LOCAL_DEPS.exists():
 from PySide6.QtCore import Qt, QObject, Signal, QRunnable, QThreadPool, QRect
 from PySide6.QtGui import QKeySequence, QPainter, QColor, QPen, QPalette
 from PySide6.QtCharts import QChart, QChartView, QLineSeries, QValueAxis
-from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog,
+from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QFileDialog,
     QFormLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMainWindow,
     QMessageBox, QPushButton, QSpinBox, QSplitter, QStackedWidget, QTabWidget,
     QTableWidget, QTableWidgetItem, QTextEdit, QVBoxLayout, QWidget, QListWidget,
@@ -354,6 +354,178 @@ class HistoryWorker(QRunnable):
         self.signals.done.emit(results, errors)
 
 
+class WeatherWorker(QRunnable):
+    def __init__(self, path, temp, humidity):
+        super().__init__()
+        self.path, self.temp, self.humidity = path, temp, humidity
+        self.signals = WorkerSignals()
+
+    def run(self):
+        try:
+            from top1_history.pipeline import dashboard
+            result = dashboard(self.path, temp_c=self.temp, rh_pct=self.humidity)
+        except Exception as exc:
+            self.signals.done.emit(None, str(exc))
+        else:
+            self.signals.done.emit(result, None)
+
+
+class WeatherDialog(QDialog):
+    """Read-only history view available without opening an offline event."""
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setWindowTitle("TOP1 · Prognozy i pogoda")
+        self.resize(1020, 640)
+        self.worker = None
+        root = QVBoxLayout(self)
+        title = QLabel("Prognozy z historii przejazdów")
+        title.setObjectName("pageTitle")
+        root.addWidget(title)
+        self.controls = QWidget()
+        controls = QVBoxLayout(self.controls)
+        controls.setContentsMargins(0, 0, 0, 0)
+        db = QHBoxLayout()
+        self.path = QLineEdit(str(Path(__file__).resolve().parent / "private" / "top1.sqlite"))
+        self.path.setReadOnly(True)
+        db.addWidget(QLabel("Baza SQLite"))
+        db.addWidget(self.path, 1)
+        db.addWidget(button("Wybierz bazę", self.choose))
+        controls.addLayout(db)
+        scenario = QHBoxLayout()
+        self.temp, self.humidity = QLineEdit(), QLineEdit()
+        for label, field in (("Temperatura (°C)", self.temp), ("Wilgotność (%)", self.humidity)):
+            field.setPlaceholderText("Z bazy")
+            field.setMaximumWidth(110)
+            field.textEdited.connect(self.invalidate)
+            scenario.addWidget(QLabel(label))
+            scenario.addWidget(field)
+        scenario.addStretch()
+        scenario.addWidget(button("Użyj danych z bazy", self.reset_scenario))
+        recalculate = button("Przelicz", self.reload, True)
+        recalculate.setDefault(True)
+        scenario.addWidget(recalculate)
+        controls.addLayout(scenario)
+        root.addWidget(self.controls)
+        note = QLabel("Wpisz obie wartości, aby sprawdzić scenariusz bez zmiany historii. "
+                      "Pogoda na zewnątrz jest jedynie przybliżeniem warunków w hali.")
+        note.setWordWrap(True)
+        note.setObjectName("subtitle")
+        root.addWidget(note)
+        self.status = QLabel()
+        self.status.setTextFormat(Qt.TextFormat.PlainText)
+        self.status.setWordWrap(True)
+        root.addWidget(self.status)
+        self.tabs = QTabWidget()
+        self.predictions = make_table(["Kierowca", "Gokart", "Tempo (s/okr.)", "Korekta (s/okr.)",
+                                       "Tryb", "Stinty", "Data", "Etap", "MAE (s)"])
+        self.predictions.enable_filters()
+        self.predictions.sortedByUser.connect(self.predictions.apply_filters)
+        self.summary = make_table(["Sesja", "Okrążenia", "Z pogodą", "Czyste", "Osobno"])
+        self.hourly = make_table(["Godzina", "Temperatura (°C)", "Wilgotność (%)", "Źródło"])
+        self.validation = make_table(["Wskaźnik", "Wartość"], sortable=False)
+        for table in (self.predictions, self.summary, self.validation):
+            table.horizontalHeader().setStretchLastSection(False)
+            table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        searchbar = QHBoxLayout()
+        self.search = QLineEdit()
+        self.search.setPlaceholderText("Filtruj prognozy po kierowcy, gokarcie, dacie lub etapie")
+        self.search.textChanged.connect(self.predictions.apply_filters)
+        searchbar.addWidget(self.search)
+        searchbar.addWidget(button("Wyczyść filtry", self.clear_search))
+        root.addLayout(searchbar)
+        self.tabs.addTab(self.predictions, "Kierowcy i gokarty")
+        self.tabs.addTab(self.summary, "Sesje")
+        self.tabs.addTab(self.hourly, "Pogoda godzinowa")
+        self.tabs.addTab(self.validation, "Trafność prognoz")
+        root.addWidget(self.tabs, 1)
+        root.addWidget(button("Zamknij", self.close), 0, Qt.AlignmentFlag.AlignRight)
+
+    def clear_search(self):
+        self.search.clear()
+        self.predictions.clear_filters()
+
+    def invalidate(self):
+        for table in (self.predictions, self.summary, self.hourly, self.validation):
+            table.setRowCount(0)
+        self.status.setText("Po zmianie warunków kliknij „Przelicz”.")
+
+    def choose(self):
+        path, _ = QFileDialog.getOpenFileName(self, "Wybierz bazę historii", self.path.text(),
+                                              "Historia TOP1 (*.sqlite *.sqlite3 *.db)")
+        if path:
+            self.clear_search()
+            self.path.setText(path)
+            self.reload()
+
+    def reset_scenario(self):
+        self.temp.clear()
+        self.humidity.clear()
+        self.reload()
+
+    def reload(self):
+        if self.worker:
+            return
+        self.invalidate()
+        path = Path(self.path.text())
+        if not path.is_file():
+            self.status.setText("Brak pliku historii. Wybierz istniejącą bazę SQLite.")
+            return
+        t, h = self.temp.text().strip(), self.humidity.text().strip()
+        temp = humidity = None
+        if t or h:
+            try:
+                temp, humidity = float(t.replace(",", ".")), float(h.replace(",", "."))
+                if not math.isfinite(temp) or not 0 <= humidity <= 100:
+                    raise ValueError
+            except ValueError:
+                self.status.setText("Podaj temperaturę i wilgotność od 0 do 100% albo wyczyść oba pola.")
+                return
+        self.controls.setEnabled(False)
+        self.status.setText("Przeliczam prognozy i sprawdzam trafność na kolejnych rundach…")
+        self.worker = WeatherWorker(path, temp, humidity)
+        self.worker.signals.done.connect(self.loaded)
+        QThreadPool.globalInstance().start(self.worker)
+
+    def loaded(self, data, error):
+        self.worker = None
+        self.controls.setEnabled(True)
+        if error is not None:
+            self.status.setText(f"Nie udało się odczytać historii. {error}")
+            return
+        labels = {"race": "Wyścig", "practice": "Trening", "qualifying": "Kwalifikacje",
+                  "baseline": "Bazowy", "weather": "Pogoda"}
+        predictions = [dict(row, etap=labels.get(row.get("etap"), row.get("etap")),
+                            tryb=labels.get(row.get("tryb"), row.get("tryb"))) for row in data["predictions"]]
+        for table, rows, keys in (
+            (self.predictions, predictions, ("kierowca", "gokart", "tempo_s", "korekta_s", "tryb",
+                                             "stinty", "data", "etap", "MAE_s")),
+            (self.summary, data["summary"], ("sesja", "okrążenia", "pogoda", "czyste", "osobno")),
+            (self.hourly, data["hourly"], ("godzina", "temp_c", "rh_pct", "źródło")),
+        ):
+            fill(table, [[row.get(k) if row.get(k) is not None else "—" for k in keys] for row in rows])
+        self.predictions.apply_filters()
+        report = data["validation"]
+        metrics = [["Rundy w historii modelu", report.get("rounds", 0)],
+                   ["Stinty z pogodą", report.get("weather_stints", 0)],
+                   ["Rundy ocenione bez danych z przyszłości", report.get("tested_rounds", 0)],
+                   ["Rundy odtworzone po zawodach", report.get("retrospective", {}).get("tested_rounds", 0)]]
+        for key, label in (("baseline_mae_ms", "Błąd bazowy"), ("weather_mae_ms", "Błąd wariantu z pogodą"),
+                           ("gain_ms", "Poprawa względem wariantu bazowego"),
+                           ("gain_se_ms", "Błąd standardowy poprawy")):
+            metrics.append([label, seconds(report.get(key)) if report.get(key) is not None else "Brak porównań"])
+        for key, label in (("driver", "Kierowcy"), ("kart", "Gokarty")):
+            accuracy = report.get(key+"_accuracy")
+            metrics.append([f"{label} · trafność kolejności par",
+                            f"{accuracy:.1%} ({report[key+'_pairs']} par)" if accuracy is not None else "Brak porównań"])
+        fill(self.validation, metrics)
+        self.status.setText(data["mode"])
+        if not self.predictions.rowCount():
+            self.status.setText(f"{data['mode']}  •  Brak prognoz dla par kierowca–gokart.")
+            self.tabs.setCurrentWidget(self.summary if self.summary.rowCount() else self.hourly)
+        else:
+            self.tabs.setCurrentWidget(self.predictions)
+
+
 class Window(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -406,6 +578,8 @@ class Window(QMainWindow):
         self.caption = QLabel(); self.caption.setObjectName("subtitle"); self.caption.setWordWrap(True)
         headings.addWidget(self.title); headings.addWidget(self.caption)
         head.addLayout(headings, 1)
+        self.weather_dialog = None
+        head.addWidget(button("Prognozy i pogoda", self.open_weather))
         head.addWidget(button("Otwórz wydarzenie", self.open_event))
         head.addWidget(button("Zapisz", self.save_event))
         outer.addLayout(head)
@@ -417,6 +591,13 @@ class Window(QMainWindow):
         nav = QHBoxLayout(); self.back_btn = button("← Wstecz", self.back); nav.addWidget(self.back_btn)
         nav.addStretch(); self.next_btn = button("Dalej →", self.forward, True); nav.addWidget(self.next_btn); content.addLayout(nav)
         self.show_page(0)
+
+    def open_weather(self):
+        if self.weather_dialog is None:
+            self.weather_dialog = WeatherDialog(self)
+        self.weather_dialog.show()
+        self.weather_dialog.raise_()
+        self.weather_dialog.reload()
 
     def page(self, title, description):
         w = QWidget(); layout = QVBoxLayout(w); layout.setContentsMargins(0, 6, 0, 0); layout.setSpacing(10)
