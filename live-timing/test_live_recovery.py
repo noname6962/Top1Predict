@@ -225,3 +225,42 @@ class BackfillTest(unittest.TestCase):
             restored.read()
             self.assertEqual(restored.heats[-1].history,h.history)
             self.assertEqual(mock_scan.call_count,1)
+
+    def test_pit_driver_leads_timing_on_complete_board(self):
+        # The live screen changed to the incoming driver at lap 138.
+        # The authoritative lap list puts the change between 139 and 140.
+        m,r = live_3h(n=143,kart="5",pits=3)
+        r=replace(r,uid="24062",team="TOP1 WROCŁAW",last=37014)
+        h=replace(m.heats[-1],board=replace(m.heats[-1].board,rows=(r,)))
+        times = {38:"1:07.355",85:"1:08.057",138:"37.049",139:"1:07.144",140:"41.062",143:"37.014"}
+        cells = [["#", "Driver", "Lap Time", "S1", "S2"]]
+        for n in range(143,0,-1):
+            name="A" if n<=38 or 86<=n<=139 else "B"
+            cells.append([str(n), name, times.get(n,"37.000"), "-", "-"])
+        saved=app.read_lap_table(r,r.team,cells)
+        for n,v in saved.items():
+            kart = "8" if n<=38 else "3" if n<=85 else "—" if n<=137 else "5"
+            saved[n]=(v[0],kart,"B" if n>=138 else v[2],n==138,True,None,None,None)
+            if n<=137:
+                saved[n]+= ("RaceFacer",)
+        h=replace(h,history={r.uid:dict(sorted(saved.items()))})
+        self.assertEqual(racefacer_history.gaps(h),{})
+        self.assertIn(r.uid,racefacer_history.pending(h))
+        fixed=app.merge_laps(h,r,r.team,cells)
+        laps=fixed.history[r.uid]
+        self.assertEqual(racefacer_history.pending(fixed),{})
+        self.assertEqual([v[0] for v in laps.values()],[v[0] for v in h.history[r.uid].values()])
+        self.assertEqual(laps[139][:4],(67144,"18","A",True))
+        self.assertEqual(laps[140][:4],(41062,"5","B",True))
+        self.assertEqual(laps[138][1:3],("18","A"))
+        self.assertEqual(laps[120][1],"18")
+        self.assertEqual(app.recovered_count(laps),137)
+        self.assertIs(app.merge_laps(fixed,r,r.team,cells),fixed)
+
+    def test_conflicting_nonpit_evidence_disables_rotation(self):
+        m,r=live_3h()
+        h=m.heats[-1]
+        saved={**h.history[r.uid],5:(37200,"99","First",False,True,None,None,None)}
+        cells=results()
+        parsed=app.read_lap_table(r,r.team,cells)
+        self.assertIsNone(app.reconcile_stints(h,r,parsed,saved))

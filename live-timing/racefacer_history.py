@@ -34,6 +34,21 @@ def gaps(heat):
             if r.count and r.count > len(heat.history.get(r.uid, {}))}
 
 
+def needs_assignment(heat, row):
+    """Retry a known missing kart, even if a previous scan found every time."""
+    if not rotation(heat.board.uid, row, 1):
+        return False
+    return any(v[1] in ("—", "") for v in heat.history.get(row.uid, {}).values())
+
+
+def pending(heat):
+    todo = gaps(heat)
+    for row in heat.board.rows:
+        if row.uid not in todo and needs_assignment(heat, row):
+            todo[row.uid] = 0
+    return todo
+
+
 def _route(route):
     req = route.request
     url = urlsplit(req.url)
@@ -136,7 +151,7 @@ class Recovery:
             same = (batch.key == heat.key and batch.board_id == heat.board.uid)
             if item is None:
                 self.batch = None
-                if same and gaps(heat):
+                if same and pending(heat):
                     self.failures += 1
                     self.retry_at = time.monotonic() + min(180, 10 * 2**min(5, self.failures-1))
                     self.problem = self.problem or "Część okrążeń czeka na ponowny odczyt."
@@ -149,7 +164,7 @@ class Recovery:
             before = len(heat.history.get(item[0].uid, {}))
             heat = merge(heat, *item)
             self.recovered += len(heat.history.get(item[0].uid, {})) - before
-        needed = gaps(heat)
+        needed = pending(heat)
         if not needed:
             self.retry_at = self.failures = 0
             self.problem = ""

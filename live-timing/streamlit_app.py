@@ -382,6 +382,59 @@ def read_lap_table(row, title, cells):
     return out
 
 
+def reconcile_stints(heat, row, detail, saved):
+    """Team history identifies the actual driver of the passing, including pit-in.
+
+    The live board sometimes switches driver and kart while still displaying
+    the previous driver's last lap. Only use the published stint boundaries
+    if they explain every stop and the current kart agrees with the rotation.
+    """
+    if (len(detail) != row.count or not racefacer_history.rotation(heat.board.uid, row, 1)
+            or not all(v[4] for v in detail.values())):
+        return None
+    changes = [n for n in range(1, row.count)
+               if fold(detail[n][2]) != fold(detail[n+1][2])]
+    if len(changes) != row.pits:
+        return None
+    baseline = median(v[0] for v in detail.values())
+    if any(v[0] >= baseline + 25000 and i not in changes for i, v in detail.items()):
+        return None  # Possible extra stop or incomplete transition.
+    merged = saved.copy()
+    boundaries = [0, *changes, row.count]
+    for stint, (start, end) in enumerate(zip(boundaries, boundaries[1:]), 1):
+        expected = racefacer_history.rotation(heat.board.uid, row, stint)
+        # Preserve evidence of a replacement kart. Do not extrapolate the
+        # rotation across conflicting, non-pit observations.
+        anchors = {saved[n][1] for n in range(start+1, end+1) if n in saved
+                   and not saved[n][3] and kart_no(saved[n][1])
+                   and fold(saved[n][2]) == fold(detail[n][2])}
+        if anchors and anchors != {expected}:
+            return None
+        for n in range(start+1, end+1):
+            ms, explicit, name, _, named, _, s1, s2 = detail[n]
+            original = saved.get(n)
+            edge = n in changes or n-1 in changes
+            if original:
+                if original[0] != ms:
+                    continue
+                from_live = len(original) <= 8
+                early = ((original[3] or edge) and fold(original[2]) != fold(name))
+                if kart_no(original[1]) and not early:
+                    if edge and not original[3]:
+                        merged[n] = (*original[:3], True, *original[4:])
+                    continue
+                elapsed = original[5] if len(original) >= 6 else None
+                label = "Live · korekta pit" if from_live else "RaceFacer · rotacja"
+            else:
+                elapsed, label = None, "RaceFacer · rotacja"
+            marked = edge or ms >= baseline + 10000 or bool(original and original[3])
+            if explicit != "—":
+                label = "RaceFacer"
+            merged[n] = (ms, expected if explicit == "—" else explicit, name, marked,
+                         named, elapsed, s1, s2, label)
+    return dict(sorted(merged.items()))
+
+
 def merge_laps(heat, row, title, cells):
     current = next((r for r in heat.board.rows if r.uid == row.uid), None)
     if (not current or not row.count or (current.count or 0) < row.count
@@ -394,8 +447,12 @@ def merge_laps(heat, row, title, cells):
     common = saved.keys() & detail.keys()
     if not common or not any(saved[i][0] == detail[i][0] for i in sorted(common)[-3:]):
         return heat
-    if not (detail.keys() - saved.keys()):
+    if not (detail.keys() - saved.keys()) and not racefacer_history.needs_assignment(heat, row):
         return heat
+    aligned = reconcile_stints(heat, row, detail, saved)
+    if aligned is not None:
+        return replace(heat, history={**heat.history, row.uid: aligned},
+                       first={**heat.first, row.uid: 1})
     merged = dict(sorted({**detail, **saved}.items()))
     # Keep live timing assignments. Infer missing numbers within a single
     # continuous driver stint only, never across a gap, pit or driver change.
@@ -564,7 +621,7 @@ class Monitor:
                 except (OSError, http.client.HTTPException, ValueError, OverflowError, RecursionError):
                     self.error = True
                 self.next_poll = time.monotonic() + (8 if self.error else 4)
-            if not hasattr(self, "recovery"):
+            if not isinstance(getattr(self, "recovery", None), racefacer_history.Recovery):
                 self.recovery = racefacer_history.Recovery()
             if self.heats:
                 latest = self.heats[-1]
@@ -611,6 +668,10 @@ def table(rows):
         st.dataframe(rows, hide_index=True, width="stretch", height=min(540, 39 + 35 * len(rows)))
 
 
+def recovered_count(laps):
+    return sum(len(v) > 8 and v[8].startswith("RaceFacer") for v in laps.values())
+
+
 def detail(heat, row):
     with st.container(border=True):
         st.text(f"P{row.position or '—'}   ·   #{row.kart}   ·   {row.team}")
@@ -624,7 +685,7 @@ def detail(heat, row):
                 f"Strata  {row.gap}     Odstęp  {row.interval}")
         laps = heat.history.get(row.uid, {})
         missed = max(0, (row.count or 0) - len(laps))
-        restored = sum(len(v) > 8 for v in laps.values())
+        restored = recovered_count(laps)
         with st.expander("Okrążenia i jakość danych"):
             st.caption(f"Zapisane {len(laps)} · Uzupełnione {restored} · Brakuje {missed}")
             st.caption("Tempo to mediana ostatnich 3–5 znanych czasów tego kierowcy w tym gokarcie, bez odczytów z pit lane.")
@@ -1139,10 +1200,14 @@ def live():
     missing = sum(missing_by_team.values())
     recovery = monitor().recovery
     total = sum(r.count or 0 for r in b.rows)
+    unassigned = sum(v[1] in ("—", "") for r in b.rows for v in heat.history.get(r.uid, {}).values())
     if missing:
         label = ("Pobieram historię zespołów z RaceFacera…" if recovery.batch else
                  (recovery.problem + " Ponowię automatycznie." if recovery.problem else "Czekam na dane z toru."))
         st.caption(f"Okrążenia {total-missing}/{total} · {label}")
+    elif unassigned:
+        st.caption(f"Okrążenia {total}/{total} · bez numeru gokarta {unassigned}"
+                   + (" · weryfikuję historię zmian…" if recovery.batch else ""))
     elif total and all(r.count is not None for r in b.rows):
         st.caption(f"Komplet okrążeń · {total}/{total}")
     # Keep the training comparison available after the board switches to qualifying.
@@ -1180,8 +1245,8 @@ def live():
     with st.expander("Synchronizacja okrążeń"):
         st.caption("Po powrocie do aplikacji uzupełniam braki z tabel zespołów bieżącej sesji. Numery z rotacji to szacunki dla wznowienia 3H. Bez przypisania okrążenie nie wchodzi do rankingu.")
         table([{"Załoga": r.team, "Okr.": r.count, "Brak": missing_by_team.get(r.uid, 0),
-                "Uzupełniono": sum(len(v)>8 for v in heat.history.get(r.uid, {}).values()),
-                "Bez karta": sum(not kart_no(v[1]) for v in heat.history.get(r.uid, {}).values())}
+                "Uzupełniono": recovered_count(heat.history.get(r.uid, {})),
+                "Bez nr gokarta": sum(not kart_no(v[1]) for v in heat.history.get(r.uid, {}).values())}
                for r in b.rows])
     if monitor().disk_error:
         st.warning("Brak lokalnej kopii sesji. Dane dostępne w pamięci procesu.")
