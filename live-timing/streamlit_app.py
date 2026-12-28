@@ -412,7 +412,8 @@ class Monitor:
             # stop. A correction of the lap time must not assign it to the
             # next driver or to the kart that just left the pits.
             laps[r.count] = (r.last, *(saved[1:] if saved else (
-                r.kart, r.driver, r.in_pit, r.named_driver, r.elapsed_ms, r.s1, r.s2)))
+                r.kart, r.driver, r.in_pit, getattr(r, "named_driver", False),
+                getattr(r, "elapsed_ms", None), r.s1, r.s2)))
             history[r.uid] = laps
         heat = Heat(self.serial, start, at, changed, b, stage, nr, reason, history, first)
         if new:
@@ -429,7 +430,7 @@ class Monitor:
                 try:
                     board = fetch_board()
                     now = time.time()
-                    self.error = not self.ingest(board, now)
+                    self.error = not Monitor.ingest(self, board, now)
                     if not self.error:
                         self.last_ok = now
                 except (OSError, http.client.HTTPException, ValueError, OverflowError, RecursionError):
@@ -495,8 +496,24 @@ def detail(heat, row):
 
 
 def model_input(heat):
-    """Only recorded laps. No browser data, team bests or reconstructed driver skills."""
-    return tuple((uid, tuple(sorted(samples.items()))) for uid, samples in sorted(heat.history.items()))
+    """Read both the original four-field cache and current laps, without mutating either."""
+    teams = {r.uid: fold(r.team) for r in heat.board.rows}
+    records = []
+    for uid, samples in sorted(heat.history.items()):
+        laps = []
+        for n, value in sorted(samples.items()):
+            if not isinstance(value, (tuple, list)) or len(value) < 4:
+                continue
+            ms, kart, name, pit = value[:4]
+            if not isinstance(name, str) or not isinstance(kart, str) or not number(ms, 3_600_000):
+                continue
+            named = (bool(value[4]) if len(value) >= 5 else
+                     bool(name and teams.get(uid) and fold(name) != teams[uid]))
+            elapsed, s1, s2 = (tuple(value[5:8]) + (None, None, None))[:3]
+            laps.append((n, (int(ms), kart, name, pit, named, elapsed, s1, s2)))
+        if laps:
+            records.append((uid, tuple(laps)))
+    return tuple(records)
 
 
 def kart_no(value):
@@ -596,8 +613,8 @@ def practice_scores(heats):
     raw = defaultdict(list)
     for heat in heats:
         groups = defaultdict(list)
-        for uid, history in heat.history.items():
-            for n, (ms, kart, name, pit, named, *_) in history.items():
+        for uid, history in model_input(heat):
+            for n, (ms, kart, name, pit, named, *_) in history:
                 k = kart_no(kart)
                 if not k or pit or n <= 1 or not 20_000 <= ms <= 90_000:
                     continue
@@ -777,7 +794,9 @@ def render_rows(heat, race, practices=(), archive=False):
 
 @st.fragment(run_every=5)
 def live():
-    heats, received, failed, empty = monitor().read()
+    # A hot deployment can retain a Monitor instance from an older module.
+    # Use the current reader while retaining its lock and recorded heats.
+    heats, received, failed, empty = Monitor.read(monitor())
     now = time.time()
     if failed:
         st.warning("Brak świeżego odczytu z TOP1. Ponawiam połączenie. Widoczne wyniki mogą być nieaktualne.")
