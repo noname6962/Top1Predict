@@ -28,6 +28,7 @@ import streamlit as st
 import numpy as np
 
 import session_store
+import prior_sessions
 
 # The deployed repository has two sibling directories. A desktop checkout
 # may already have analysis_core at its root. Never import from a URL.
@@ -973,6 +974,24 @@ def render_rows(heat, race, practices=(), archive=False, previous=()):
                 "Kara": "Tak" if r.penalty else "—", "Kierowca": r.driver} for r in rows])
 
 
+def prior_backup(heat, practices, races):
+    if not hasattr(st.components, "v2"):
+        return practices, races
+    key = "morning_backup_v1"
+    component = prior_sessions.widget(st)
+    sent = st.session_state.get(key, {}).get("extra", "{}")
+    state = component(key=key, data={"day": str(DAY), "sent": sent,
+                      "sessions": prior_sessions.pack([*practices, *races])},
+                      default={"extra": "{}"}, on_extra_change=lambda: None)
+    if not practices or not races:
+        recovered = prior_sessions.unpack(state.extra, sys.modules[__name__], heat)
+        if not practices:
+            practices = [h for h in recovered if h.stage == PRACTICE][-4:]
+        if not races:
+            races = [h for h in recovered if h.stage == RACE]
+    return practices, races
+
+
 @st.fragment(run_every=5)
 def live():
     # A hot deployment can retain a Monitor instance from an older module.
@@ -1026,6 +1045,14 @@ def live():
                  st.session_state.get("stage_fix_" + str(h.key), h.label).startswith(PRACTICE)][-4:]
     previous_races = [h for h in heats[:-1] if local(h.started).date() == DAY and
                       st.session_state.get("stage_fix_" + str(h.key), h.stage) == RACE] if heading == RESUMED else []
+    if heading == RESUMED:
+        try:
+            practices, previous_races = prior_backup(heat, practices, previous_races)
+        except Exception:
+            st.caption("Kopia przeglądarki niedostępna. Korzystam z sesji serwera.")
+        device = any(h.key < 0 for h in [*practices, *previous_races])
+        st.caption(f"Do prognozy · treningi {len(practices)}/4 · 4H {len(previous_races)} · 3H"
+                   + (" · z kopią przeglądarki" if device else ""))
     render_rows(heat, heading in RACES, practices, previous=previous_races)
     if len(heats) > 1:
         with st.expander("Poprzednie sesje"):
@@ -1042,7 +1069,7 @@ def live():
                     render_ranking(old, old.stage in RACES, archive=True)
     if monitor().disk_error:
         st.warning("Brak lokalnej kopii sesji. Dane dostępne w pamięci procesu.")
-    st.caption("RaceFacer · lokalna kopia sesji na tej instancji Streamlit. Wymiana instancji może usunąć kopię.")
+    st.caption("RaceFacer · kopia na tej instancji Streamlit. Podczas 3H przeglądarka przechowuje też dostępne treningi i 4H do prognoz.")
 
 
 def main():

@@ -55,3 +55,14 @@ class RestartTest(unittest.TestCase):
         m.restore_once()
         self.assertEqual(m.heats[-1].stage,app.RESUMED)
         self.assertEqual(app.phase(board(), NOW+86400)[0],app.OTHER)
+
+    def test_device_fallback_is_local(self):
+        import json
+        m = app.Monitor()
+        m.ingest(board(240,uid="old"), NOW-4000)
+        m.ingest(board(), NOW)
+        raw = json.dumps(app.prior_sessions.pack([m.heats[0]]))
+        got, = app.prior_sessions.unpack(raw, app, m.heats[1])
+        self.assertEqual(app.model_input(got), app.model_input(m.heats[0]))
+        self.assertLess(got.key, 0)
+        self.assertFalse(app.prior_sessions.unpack('{"broken":4}', app, m.heats[1]))
