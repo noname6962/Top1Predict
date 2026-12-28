@@ -607,27 +607,31 @@ def fit_karts(records, team_event, ballast_stints, finished):
     return result, counts
 
 
+def practice_runs(heat, require_named=False):
+    groups = defaultdict(list)
+    for uid, history in model_input(heat):
+        for n, (ms, kart, name, pit, named, *_) in history:
+            k = kart_no(kart)
+            if not k or pit or n <= 1 or not 20_000 <= ms <= 90_000:
+                continue
+            known = named or (not require_named and not heat.board.endurance)
+            who = " ".join(name.casefold().split()) if known else ""
+            if who in ("guest", "driver", "unknown", "kierowca", "brak", "n/a"):
+                who = ""
+            groups[uid, k, who].append(ms)
+    for (uid, k, who), times in groups.items():
+        base = median(sorted(times)[:max(1, int(len(times)*.8))])
+        clean = [t for t in times if -5000 <= t-base < 10000]
+        if clean:
+            yield uid, k, who, median(clean), len(clean)
+
+
 def practice_scores(heats):
     """One vote per run and kart, with a separate baseline for each training."""
     samples = []
     raw = defaultdict(list)
     for heat in heats:
-        groups = defaultdict(list)
-        for uid, history in model_input(heat):
-            for n, (ms, kart, name, pit, named, *_) in history:
-                k = kart_no(kart)
-                if not k or pit or n <= 1 or not 20_000 <= ms <= 90_000:
-                    continue
-                who = " ".join(name.casefold().split()) if named or not heat.board.endurance else ""
-                if who in ("guest", "driver", "unknown", "kierowca", "brak", "n/a"):
-                    who = ""
-                groups[uid, k, who].append(ms)
-        runs = []
-        for (uid, k, who), times in groups.items():
-            base = median(sorted(times)[:max(1, int(len(times)*.8))])
-            clean = [t for t in times if -5000 <= t-base < 10000]
-            if clean:
-                runs.append((k, who, median(clean), len(clean)))
+        runs = [(k, who, ms, count) for _, k, who, ms, count in practice_runs(heat)]
         # A single kart provides raw pace, but no comparison with the field.
         per_kart = defaultdict(list)
         for k, who, ms, count in runs:
@@ -686,16 +690,127 @@ def render_practice(heats):
     st.caption("Tempo to mediana temp przejazdów. Bez pierwszego okrążenia i postojów. Przy pojedynczym pomiarze wynik jest orientacyjny.")
 
 
-def render_ranking(heat, race, archive=False):
+def provisional_scores(heat, practices, result):
+    """Compare within each practice and each shared 5-minute race window."""
+    windows = defaultdict(list)
+    identities, crews = defaultdict(set), defaultdict(set)
+
+    def add(session, labels, window, uid, k, who, ms, n):
+        who = fold(who)
+        if who:
+            identities[session.key, who].add(uid)
+            team = labels.get(uid, "")
+            if team and team != who:
+                crews[who].add(team)
+        windows[session.key, window].append((k, who, ms, n))
+
+    for session in practices:
+        if session.key >= heat.key or local(session.started).date() != local(heat.started).date():
+            continue
+        labels = {r.uid: fold(r.team) for r in session.board.rows}
+        for run in practice_runs(session, require_named=True):
+            add(session, labels, None, *run)
+
+    # Use the same classified laps as the desktop analysis. Unknown drivers
+    # contribute only raw pace and never become a synthetic shared driver.
+    groups = defaultdict(list)
+    for d in result.decisions:
+        l = d.lap
+        if (l.kind == "normal" and l.kart and d.window is not None
+                and 20_000 <= l.time_ms <= 90_000
+                and (d.eligible or (not l.driver and d.reasons == ("brak kierowcy, stintu lub gokarta",)))):
+            groups[d.window, d.team, l.stint, l.kart, l.driver].append(l.time_ms)
+    labels = {r.uid: fold(r.team) for r in heat.board.rows}
+    for (window, uid, stint, k, driver), times in groups.items():
+        add(heat, labels, window, uid, k, driver.partition(":")[2], median(times), len(times))
+
+    ambiguous = {who for (_, who), ids in identities.items() if len(ids) > 1}
+    ambiguous.update(who for who, teams in crews.items() if len(teams) > 1)
+    samples, drivers, assignments = [], defaultdict(set), defaultdict(set)
+    counts = defaultdict(lambda: [0, 0])
+    for (key, window), runs in windows.items():
+        by_kart = defaultdict(list)
+        for k, who, ms, n in runs:
+            by_kart[k].append(ms)
+        if len(by_kart) < 2:
+            continue
+        center = median(median(v) for v in by_kart.values())
+        racing = key == heat.key
+        for k, who, ms, n in runs:
+            counts[k][int(racing)] += n
+            if who and who not in ambiguous:
+                drivers[k].add(who)
+                assignments[who].add(k)
+            samples.append((k, who, ms - center, n if racing else n * .5))
+
+    # Weighted regression on relative pace. Only estimate driver offsets
+    # where a driver changed karts and shares one with another known driver.
+    # Shrink sparse driver estimates toward zero by three race laps.
+    crossed = sorted(who for who, ks in assignments.items()
+                     if len(ks) > 1 and any(len(drivers[k]) > 1 for k in ks))
+    karts = sorted(counts)
+    if not karts:
+        return []
+    kart_col = {k: i for i, k in enumerate(karts)}
+    if len(crossed) > 120 or len(karts) > 100:
+        crossed = []
+    driver_col = {v: i for i, v in enumerate(crossed, len(karts))}
+    size = len(karts) + len(driver_col)
+    matrix, target = np.zeros((size, size)), np.zeros(size)
+    corrected = set()
+    for k, who, delta, weight in samples:
+        i = kart_col[k]
+        matrix[i, i] += weight
+        target[i] += weight * delta
+        if who in driver_col:
+            j = driver_col[who]
+            matrix[i, j] += weight
+            matrix[j, i] += weight
+            matrix[j, j] += weight
+            target[j] += weight * delta
+            corrected.add(k)
+    for j in driver_col.values():
+        matrix[j, j] += 3
+    try:
+        scores = (np.linalg.solve(matrix, target)[:len(karts)] if driver_col
+                  else target / matrix.diagonal())
+    except np.linalg.LinAlgError:
+        scores = (target / matrix.diagonal())[:len(karts)]
+        corrected.clear()
+    scores -= scores.mean()
+    return sorted(((k, float(scores[i]) / 1000, *counts[k], k in corrected)
+                   for k, i in kart_col.items()), key=lambda r: (r[1], r[0]))
+
+
+def render_provisional(heat, practices, result):
+    rows = provisional_scores(heat, practices, result)
+    if not rows:
+        st.caption("Wstępny ranking pojawi się po czystych okrążeniach dwóch gokartów w tym samym treningu lub oknie 4H.")
+        return
+    training = sum(r[2] for r in rows)
+    racing = sum(r[3] for r in rows)
+    st.markdown("**Wstępny ranking · treningi + 4H**" if training and racing else
+                "**Wstępny ranking · treningi**" if training else "**Wstępny ranking · 4H**")
+    st.caption(f"Okrążenia z treningów {training} · z wyścigu {racing}. Δ względem średniej w s/okr. Mniej = szybciej.")
+    if any(r[4] for r in rows):
+        st.caption("Częściowa korekta kierowcy tylko dla oznaczonych gokartów. Pozostałe wyniki obejmują tempo kierowcy.")
+    else:
+        st.caption("Na razie widzisz łączne tempo kierowcy i gokarta. Do korekty potrzebne są przesiadki.")
+    table([{"P": i, "Kart": k, "Δ s/okr.": f"{score:+.3f}", "Okr. 4H": race_n,
+            "Okr. tren.": train_n, "Korekta kierowcy": "częściowa" if adjusted else "brak"}
+           for i, (k, score, train_n, race_n, adjusted) in enumerate(rows, 1)])
+    st.caption("Porównuję mediany w każdym treningu i w 5-minutowych odcinkach wyścigu. Okrążenie 4H ma wagę dwóch treningowych. Bez korekty balastu.")
+
+
+def render_ranking(heat, race, archive=False, practices=()):
     st.subheader("Ranking gokartów")
     if not HAS_CORE:
         st.error("Brakuje katalogu offline-endurance/analysis_core w repozytorium. Ranking jest niedostępny.")
         return
     team_event = race or heat.board.endurance
     prefix = f"{heat.key}_{archive}"
-    st.caption("Wpływ gokarta w s/okr. po uwzględnieniu kierowcy i zmian tempa stawki. Mniej oznacza szybciej.")
     ballast = 0
-    with st.expander("Ustawienia rankingu"):
+    with st.expander("Ustawienia pełnego modelu"):
         ref = st.radio("Odniesienie", ["Średnia grupy", "Najszybszy gokart", "Wybrany gokart"],
                        key="reference_" + prefix, horizontal=True)
         if race:
@@ -718,12 +833,40 @@ def render_ranking(heat, race, archive=False):
     reference, ranked = comparison_rows(result, "kart", reference=choice, group=ref == "Średnia grupy")
     eligible = [r for r in ranked if r["effect"] is not None]
     if len(eligible) >= 2:
+        st.markdown("**Pełny model · tylko wyścig 4H**" if race else "**Pełny model sesji**")
+        st.caption("Wpływ gokarta po korekcie kierowcy i zmian tempa stawki. Mniej = szybciej.")
         st.caption("Względem średniej grupy" if reference is None else f"Względem gokarta #{reference}")
         table([{"P": i, "Kart": r["name"], "Δ s/okr.": f"{r['effect']:+.3f}",
                 "Kierowcy": r["counterparts"], "Stinty": r["stints"], "Okr.": r["laps"],
                 "Przedział 95%": (f"{r['low']:+.3f} do {r['high']:+.3f}" if r["low"] is not None else "—")}
                for i, r in enumerate(eligible, 1)])
-    elif counts["no_clock"] and not d["observations"]:
+        if race:
+            with st.expander("Wstępny ranking z treningami"):
+                render_provisional(heat, practices, result)
+    elif race:
+        render_provisional(heat, practices, result)
+        st.markdown("**Pełny model · tylko wyścig 4H**")
+    if len(eligible) < 2:
+        ranking_status(result, counts)
+    st.caption(f"{MODEL_VERSION} · Kierowcy {d['drivers']} · Gokarty {d['karts']} · Stinty {d['stints']} · Wspólne okna 5 min {d['windows']}")
+    if result.ballast:
+        st.caption(result.ballast.description())
+    elif ballast:
+        st.caption("Bez korekty balastu. Sprawdź kompletność zapisu i liczbę stintów.")
+    with st.expander("Jakość pełnego modelu"):
+        st.caption("Tylko bieżąca sesja. Model pomija starty, postoje, zmiany i nietypowe okrążenia. Nie przypisuje wyniku gokartowi, który ma mniej niż dwóch kierowców lub dwa stinty.")
+        st.caption(f"Bez kierowcy {counts['no_driver']} · Bez numeru gokarta {counts['no_kart']} · Luki {counts['gaps']} · Bez synchronizacji {counts['no_clock']}")
+        st.caption(f"Późno dołączone załogi {counts['partial']} · Obserwacje {d['observations']} · Stinty sprawdzone poza próbą {d.get('cv_stints', 0)}")
+        if heat.board.status != "finished":
+            st.caption("W trakcie jazdy trwa szybka walidacja do 6 stintów. Po mecie model przelicza wszystkie stinty.")
+        if ranked:
+            table([{"Kart": r["name"], "Kierowcy": r["counterparts"], "Stinty": r["stints"],
+                    "Okr.": r["laps"], "Wystarczająca próba": r["enough"]} for r in ranked])
+
+
+def ranking_status(result, counts):
+    d = result.diagnostics
+    if counts["no_clock"] and not d["observations"]:
         st.info("Brakuje wspólnej osi czasu. Po późnym dołączeniu potrzebny jest czas łączny przejazdu z toru.")
     elif counts["no_driver"] and not d["drivers"]:
         st.info("Brakuje nazw kierowców. Z samej nazwy zespołu nie da się oddzielić wpływu kierowcy od gokarta.")
@@ -737,20 +880,6 @@ def render_ranking(heat, race, archive=False):
         st.info("Przy tych zmianach kierowców i gokartów nie można jeszcze rozdzielić ich wpływu od warunków na torze.")
     else:
         st.info("Do porównania potrzeba przynajmniej dwóch gokartów z co najmniej dwoma kierowcami i dwoma stintami każdy.")
-    st.caption(f"{MODEL_VERSION} · Kierowcy {d['drivers']} · Gokarty {d['karts']} · Stinty {d['stints']} · Wspólne okna 5 min {d['windows']}")
-    if result.ballast:
-        st.caption(result.ballast.description())
-    elif ballast:
-        st.caption("Bez korekty balastu. Sprawdź kompletność zapisu i liczbę stintów.")
-    with st.expander("Jakość rankingu"):
-        st.caption("Tylko bieżąca sesja. Model pomija starty, postoje, zmiany i nietypowe okrążenia. Nie przypisuje wyniku gokartowi, który ma mniej niż dwóch kierowców lub dwa stinty.")
-        st.caption(f"Bez kierowcy {counts['no_driver']} · Bez numeru gokarta {counts['no_kart']} · Luki {counts['gaps']} · Bez synchronizacji {counts['no_clock']}")
-        st.caption(f"Późno dołączone załogi {counts['partial']} · Obserwacje {d['observations']} · Stinty sprawdzone poza próbą {d.get('cv_stints', 0)}")
-        if heat.board.status != "finished":
-            st.caption("W trakcie jazdy trwa szybka walidacja do 6 stintów. Po mecie model przelicza wszystkie stinty.")
-        if ranked:
-            table([{"Kart": r["name"], "Kierowcy": r["counterparts"], "Stinty": r["stints"],
-                    "Okr.": r["laps"], "Wystarczająca próba": r["enough"]} for r in ranked])
 
 
 def render_rows(heat, race, practices=(), archive=False):
@@ -777,7 +906,7 @@ def render_rows(heat, race, practices=(), archive=False):
             if practices:
                 with st.expander("Wyniki treningów", expanded=not race):
                     render_practice(practices)
-            render_ranking(heat, race, archive)
+            render_ranking(heat, race, archive, practices)
         with st.expander("Surowe czasy załóg"):
             st.caption("Rekord załogi może pochodzić z jazdy innym gokartem.")
             table([{"Załoga": r.team, "Aktualny kart": r.kart, "Rekord załogi": lap(r.best),
