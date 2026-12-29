@@ -264,12 +264,15 @@ def _merge_heat(a, b):
     result["started_at"] = anchor.isoformat() if anchor else min(a["started_at"], b["started_at"])
     result["boundary_quality"] = "verified_start" if anchor else "first_seen"
     result["ended_at"] = max((s["ended_at"] for s in (a, b) if s["ended_at"]), default=None)
-    counts = dict(a["expected_counts"])
-    for uid, count in b["expected_counts"].items():
+    counts = dict(a.get("expected_counts", {}))
+    for uid, count in b.get("expected_counts", {}).items():
         counts[uid] = max((c for c in (count, counts.get(uid)) if c is not None), default=None)
     result["expected_counts"] = counts
     runs = {}
+    checked = {}
     for lap in a["laps"] + b["laps"]:
+        if lap.get("weather_hour") or lap.get("timing_quality") in ("hour_boundary","interrupted_clock"):
+            checked[lap["source_run_id"],lap["lap_number"]] = lap
         run = runs.setdefault(lap["source_run_id"], {})
         current = run.setdefault(lap["lap_number"], lap.copy())
         for field in ("duration_ms", "team", "driver", "kart", "elapsed_ms", "sector1_ms", "sector2_ms"):
@@ -284,7 +287,17 @@ def _merge_heat(a, b):
                        v["elapsed_ms"], v["sector1_ms"], v["sector2_ms"]] for n, v in run.items()}
         observed = max(v["observed_at"] for v in run.values())
         team = next((v["team"] for v in run.values() if v["team"]), "")
-        result["laps"].extend(_run(uid, team, samples, a["stage"] in ("race", "restart"), anchor, observed))
+        for lap in _run(uid, team, samples, a["stage"] in ("race", "restart"), anchor, observed):
+            # A second generic export must not undo checked clock or rotation
+            # decisions. A newly recovered sector or kart can still be filled.
+            prior = checked.get((uid,lap["lap_number"]))
+            if prior:
+                lap.update({k:v for k,v in prior.items() if v is not None})
+                for k in ("passed_at","weather_hour"):
+                    lap[k] = prior.get(k)
+            result["laps"].append(lap)
+    if a["boundary_quality"]=="countdown_checked":
+        result.update(boundary_quality=a["boundary_quality"],started_at=a["started_at"])
     return result
 
 
@@ -301,15 +314,16 @@ def reconcile_sessions(sessions):
         else:
             merged.append(candidate.copy())
     sessions = sorted(merged, key=lambda s: s["started_at"])
-    prior = None
+    prior = {}
     for s in sessions:
         if s["stage"] == "race":
-            prior = s
-        elif s["stage"] == "restart" and prior:
-            if s["session_id"] == prior["session_id"]:
+            prior[s["event_id"]] = s
+        elif s["stage"] == "restart" and s["event_id"] in prior:
+            original = prior[s["event_id"]]
+            if s["session_id"] == original["session_id"]:
                 raise ValueError("Overlapping source IDs for 4H and 3H")
-            s["restart_of"] = prior["session_id"]
-            prior["status"] = "interrupted"
+            s["restart_of"] = original["session_id"]
+            original["status"] = "interrupted"
     return sessions
 
 

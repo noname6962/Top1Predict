@@ -86,6 +86,36 @@ CREATE TABLE IF NOT EXISTS weather (
     source TEXT NOT NULL, kind TEXT NOT NULL,
     PRIMARY KEY(station,valid_at,source,kind,available_at)
 );
+CREATE VIEW IF NOT EXISTS historical_laps_with_weather AS
+WITH current_laps AS (
+    SELECT l.*, ROW_NUMBER() OVER (
+        PARTITION BY run_id,lap_number ORDER BY known_at DESC,revision DESC
+    ) AS seq FROM history_laps l
+), readings AS (
+    SELECT w.*, ROW_NUMBER() OVER (
+        PARTITION BY valid_at ORDER BY CASE kind WHEN 'indoor' THEN 2
+        WHEN 'station' THEN 1 ELSE 0 END DESC, available_at DESC, station, source
+    ) AS seq FROM weather w WHERE temp_c IS NOT NULL AND rh_pct IS NOT NULL
+), annotated AS (
+    SELECT s.event_id, s.session_id, s.source_name AS session_name,
+           r.source_run_id, l.lap_number, l.known_at, l.payload,
+           CASE WHEN json_extract(payload,'$.timing_quality') IN ('hour_boundary','interrupted_clock')
+                THEN NULL ELSE coalesce(
+                  substr(json_extract(payload,'$.passed_at'),1,13) || ':00:00+00:00',
+                  json_extract(payload,'$.weather_hour')) END AS weather_hour
+    FROM current_laps l JOIN runs r USING(run_id) JOIN sessions s USING(session_id)
+    WHERE l.seq=1
+)
+SELECT a.event_id,a.session_id,a.session_name,a.source_run_id,a.lap_number,
+       json_extract(payload,'$.team') AS team, json_extract(payload,'$.driver') AS driver,
+       json_extract(payload,'$.kart') AS kart, json_extract(payload,'$.stint') AS stint,
+       json_extract(payload,'$.duration_ms') AS duration_ms, json_extract(payload,'$.pit') AS pit,
+       json_extract(payload,'$.kind') AS lap_kind, json_extract(payload,'$.status') AS status,
+       coalesce(json_extract(payload,'$.unlisted_run'),0) AS unlisted_run,
+       json_extract(payload,'$.passed_at') AS passed_at, json_extract(payload,'$.timing_quality') AS timing_quality,
+       a.weather_hour,a.known_at,w.temp_c,w.rh_pct,w.kind AS weather_kind,
+       w.station,w.source,w.available_at AS weather_known_at
+FROM annotated a LEFT JOIN readings w ON w.valid_at=a.weather_hour AND w.seq=1;
 """
 
 

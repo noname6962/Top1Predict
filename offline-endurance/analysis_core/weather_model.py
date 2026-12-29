@@ -144,6 +144,8 @@ class _Stage:
             return self.centers[self.components["driver", row.driver]]
 
         by_driver, by_kart = _group(rows, "driver"), _group(rows, "kart")
+        self.driver_switches = {k: len({r.kart for r in v}) for k,v in by_driver.items()}
+        self.kart_drivers = {k: len({r.driver for r in v}) for k,v in by_kart.items()}
         # Alternating robust additive effects. Regularization keeps small
         # samples near the group. No weather is used in this reference fit.
         self.karts = dict.fromkeys(by_kart, 0.)
@@ -332,7 +334,15 @@ class WeatherModel:
         enabled = self._active.get(stage, []) if weather and apply_weather else []
         actual = {name+"_ms": trial[name] if name in enabled else 0. for name in COMPONENTS}
         change, experimental = sum(actual.values()), sum(trial.values())
+        # A single pairing cannot distinguish the two contributions.
+        driver_effect = kart_effect = None
+        if fit and fit.base(driver, kart) is not None:
+            if fit.driver_switches[driver] >= 2:
+                driver_effect = fit.drivers[driver]+actual["driver_ms"]
+            if fit.kart_drivers[kart] >= 2:
+                kart_effect = fit.karts[kart]+actual["kart_ms"]
         return dict(actual, mode="weather" if enabled else "baseline",
+                    driver_effect_ms=driver_effect, kart_effect_ms=kart_effect,
                     rounds=fit.rounds if fit else 0, correction_ms=change, baseline_ms=baseline_ms,
                     pace_ms=baseline_ms+change if baseline_ms is not None else None,
                     experimental_ms=experimental, experimental_components_ms=trial,

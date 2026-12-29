@@ -6,7 +6,13 @@ from top1_history.pipeline import forecast, local_time
 
 def test_training_hours_and_knowledge_cutoff():
     rows=weather28()
-    assert len(rows)==24
+    assert len(rows)==30
+    original=by_hour(rows,'2026-12-28T23:00:00Z')
+    revised=by_hour(rows,'2026-12-29T11:00:00Z')
+    assert len(original)==len(revised)==24
+    assert original[rows[12]['valid_at']]['rh_pct']==85
+    assert revised[rows[12]['valid_at']]['rh_pct']==93
+    assert revised[rows[12]['valid_at']]['kind']=='station'
     assert local_time(rows[12]['valid_at'])=='2026-12-28 12:00 PL'
     assert not by_hour(rows,'2026-12-28T15:00:00Z')
     assert (rows[12]['temp_c'],rows[12]['rh_pct'])==(5.0,85)
@@ -39,3 +45,19 @@ def test_pits_restart_and_different_hours_in_a_stint():
     assert report['predictions'][0]['korekta_s']==0
     assert forecast(rows,wx,as_of=wx[13]["valid_at"])['predictions']==[]
     assert forecast(rows,[],as_of=stamp)['predictions']==report['predictions']
+    assert report['predictions'][0]['efekt_kierowcy_s'] is None
+    assert report['predictions'][0]['efekt_gokarta_s'] is None
+
+
+def test_stint_confirmations_are_specific_and_time_bound():
+    import pytest
+    from top1_history.recover import identify
+    lap=dict(driver="A",kart="1",stint=2,run_id="r",observed_at="2026-03-10T18:00:00Z")
+    session=dict(session_id="session",laps=[lap,dict(lap,pit=True),dict(lap,stint=1)])
+    confirmation=dict(driver="A",kart="1",stint=2,run_id="r",session_id="session",
+                      driver_id="a",kart_id="k1",known_at="2026-03-10T19:00:00+00:00")
+    with pytest.raises(ValueError):
+        identify([session],[dict(confirmation,kart="2")])
+    identify([session],[confirmation])
+    assert lap["driver_id"]=="a" and lap["known_at"]==confirmation["known_at"]
+    assert all("driver_id" not in other for other in session["laps"][1:])

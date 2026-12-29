@@ -1168,13 +1168,15 @@ def archived_forecast(packet):
 def render_weather(heats):
     import os
     from dataclasses import asdict
-    from top1_history.meteo import weather28
+    from datetime import timezone
+    from top1_history.meteo import STATION_URL, by_hour, weather28
     with st.expander("Pogoda i prognozy · 28 grudnia"):
-        st.caption("Wrocław · Open-Meteo · warunki na zewnątrz. Temperatura i wilgotność w hali nie były mierzone.")
+        st.caption("Stacja Wrocław II · temperatura i wilgotność na zewnątrz. Brak pomiaru w hali.")
         table([{"Godz. PL":t.strftime("%H:%M"), "°C":w["temp_c"], "Wilg. %":w["rh_pct"]}
-               for w in weather28()
+               for w in by_hour(weather28(),datetime.now(timezone.utc)).values()
                if 12 <= (t:=datetime.fromisoformat(w["valid_at"]).astimezone(POLAND)).hour <= 17])
-        st.link_button("Źródło danych pogodowych", "https://open-meteo.com/")
+        st.link_button("Obserwacje stacji · CustomWeather", STATION_URL)
+        st.caption("Brakujące godziny uzupełnia model Open-Meteo (open-meteo.com).")
         if not st.checkbox("Pokaż prognozy z kopii rundy", key="show_weather_predictions"):
             return
         packet = json.dumps([asdict(h) for h in heats if h.stage in (*RACES, PRACTICE, QUALIFYING)
@@ -1198,7 +1200,11 @@ def render_weather(heats):
         stage = st.radio("Pary kierowca i gokart", ["Wyścig","Trening"], horizontal=True)
         rows = [r for r in result["predictions"] if r["etap"]==("race" if stage=="Wyścig" else "practice")]
         table([{"Kierowca":r["kierowca"], "Kart":r["gokart"], "Tempo s":r["tempo_s"],
-                "Pogoda s":r["korekta_s"], "Stinty":r["stinty"]} for r in sorted(rows,key=lambda x:x["tempo_s"])])
+                "Pogoda s":r["korekta_s"], "Stinty":r["stinty"],
+                "Efekt kierowcy s":r["efekt_kierowcy_s"], "Efekt gokarta s":r["efekt_gokarta_s"]}
+               for r in sorted(rows,key=lambda x:x["tempo_s"])])
+        st.caption("Wartość ujemna oznacza szybsze tempo w grupie porównawczej. "
+                   "Efekt kierowcy wymaga przesiadki, a efekt gokarta co najmniej dwóch kierowców.")
 
 @st.fragment(run_every=5)
 def live():

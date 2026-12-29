@@ -18,6 +18,17 @@ RACE = dict(session_id="race", event_id="e", started_at=START, ended_at=SEEN,
             stage="race", name="4H", laps=[LAP])
 
 
+def test_weather_view_keeps_missing_hours_and_prefers_station(tmp_path):
+    p = tmp_path / 'top1.sqlite'
+    laps = [dict(LAP, weather_hour=START), dict(LAP,lap_number=2)]
+    import_day(p, [dict(RACE,laps=laps)], [WEATHER,dict(WEATHER,kind="station",temp_c=5.)])
+    import_day(p, [dict(RACE,laps=[dict(laps[0],driver_id="driver",known_at=LATER)])], [])
+    with closing(sqlite3.connect(p)) as db:
+        rows=db.execute("SELECT lap_number,temp_c,weather_kind FROM historical_laps_with_weather "
+                        "ORDER BY lap_number").fetchall()
+    assert rows==[(1,5.,"station"),(2,None,None)]
+
+
 def test_restart_isolated_and_reimport_is_noop(tmp_path):
     p = tmp_path / "top1.sqlite"
     restart = dict(RACE, session_id="restart", stage="restart", restart_of="race",

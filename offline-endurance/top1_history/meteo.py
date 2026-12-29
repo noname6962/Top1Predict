@@ -7,6 +7,7 @@ from urllib.request import urlopen
 
 STATION = "TOP1 Wrocław 51.09725,16.93029"
 SOURCE = "https://api.open-meteo.com/v1/forecast"
+STATION_URL = "https://www.timeanddate.com/weather/poland/wroclaw/historic?hd=20261228"
 
 
 def utc(t):
@@ -47,8 +48,15 @@ def weather28():
     t = [0.9,1.4,2.3,2.6,2.6,2.8,2.8,3.4,4.0,4.2,4.3,4.6,5.0,6.0,7.3,7.2,7.5,7.3,7.0,6.7,6.6,6.5,6.5,6.2]
     h = [89,88,86,87,88,87,87,82,80,81,82,84,85,86,87,90,89,85,81,84,85,85,83,86]
     start = utc("2026-12-28T00:00:00+01:00")
-    return samples([(start+timedelta(hours=i),a,b) for i,(a,b) in enumerate(zip(t,h,strict=True))],
+    grid = samples([(start+timedelta(hours=i),a,b) for i,(a,b) in enumerate(zip(t,h,strict=True))],
                    "2026-12-28T22:04:00+00:00")
+    # Full hours 12-17 CET. These observations were retrieved the following day.
+    # The earlier forecast remains available to a point-in-time replay.
+    obs = [(5,93), (7,87), (8,87), (8,87), (8,87), (7,87)]
+    return grid + [dict(station="Wrocław II · CustomWeather", source=STATION_URL,
+                        valid_at=(start+timedelta(hours=i)).isoformat(),kind="station",
+                        available_at="2026-12-29T10:54:00+00:00",temp_c=a,rh_pct=b)
+                   for i,(a,b) in enumerate(obs,12)]
 
 
 def by_hour(records, as_of):

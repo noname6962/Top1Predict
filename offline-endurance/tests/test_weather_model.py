@@ -69,6 +69,9 @@ def test_separate_interactions_and_unverified_actors():
     model = fit_weather(data, as_of=NOW)
     assert model.validation["enabled"] == ["common", "driver", "kart"]
     first, last = forecast(model), forecast(model, driver_id="d2", kart_id="k2")
+    base = forecast(model, apply_weather=False)
+    assert first["driver_effect_ms"]-base["driver_effect_ms"] == pytest.approx(first["driver_ms"])
+    assert first["kart_effect_ms"]-base["kart_effect_ms"] == pytest.approx(first["kart_ms"])
     assert first["driver_ms"] > 0 > last["driver_ms"]
     assert first["kart_ms"] < 0 < last["kart_ms"]
     assert forecast(model, driver_id="unknown")["driver_ms"] == 0

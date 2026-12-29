@@ -1,12 +1,11 @@
 """Merge optional RaceFacer profile results with the shared checkpoint."""
-from datetime import datetime, timezone
+from datetime import timedelta
 import json
 from pathlib import Path
 from .round28 import sessions28
 from .meteo import samples, weather28, utc
 from .store import import_day
 from .importer import load_sessions
-from datetime import timedelta
 
 
 def november_weather():
@@ -54,6 +53,32 @@ def prepare(checkpoint,profile=None):
     return rows
 
 
+def identify(sessions, confirmations):
+    """Resolve cross-round identities only for explicitly confirmed stints."""
+    groups = {}
+    for session in sessions:
+        for lap in session["laps"]:
+            key = session["session_id"], str(lap["run_id"]), lap["stint"]
+            groups.setdefault(key, []).append(lap)
+    used = set()
+    for row in confirmations:
+        key = row["session_id"], str(row["run_id"]), row["stint"]
+        if key in used or key not in groups:
+            raise ValueError(f"Unknown or duplicate assignment {key}")
+        used.add(key)
+        known = utc(row["known_at"])
+        targets = [l for l in groups[key] if not l.get("pit") and not l.get("unlisted_run")]
+        pairs = {(l["driver"],str(l["kart"])) for l in targets}
+        if not row.get("driver") or not row.get("kart") or pairs != {(row["driver"],str(row["kart"]))}:
+            raise ValueError(f"Ambiguous or mismatched assignment {key}")
+        if not all(isinstance(row.get(k),str) and row[k].strip() for k in ("driver_id","kart_id")):
+            raise ValueError("Both verified IDs are required")
+        for lap in targets:
+            lap.update(driver_id=row["driver_id"].strip(),kart_id=row["kart_id"].strip(),
+                       identity_known_at=known.isoformat(),
+                       known_at=max(known,utc(lap.get("known_at",lap["observed_at"]))).isoformat())
+
+
 def main():
     import argparse
     parser=argparse.ArgumentParser(description="TOP1 — odzyskiwanie pomiarów")
@@ -63,6 +88,7 @@ def main():
     parser.add_argument("--previous", type=Path)
     parser.add_argument("--extra",action="append",default=[])
     parser.add_argument("--weather",type=Path,help="Lista pomiarów JSON, np. z hali")
+    parser.add_argument("--ids",type=Path,help="Potwierdzone tożsamości kierowców i gokartów według stintów")
     args=parser.parse_args()
     sessions=prepare(args.checkpoint,args.profile if Path(args.profile).exists() else None)
     weather=weather28()
@@ -75,6 +101,8 @@ def main():
     if args.extra:
         from .importer import reconcile_sessions
         sessions=reconcile_sessions(sessions+[s for p in args.extra for s in load_sessions(p)])
+    if args.ids:
+        identify(sessions,json.loads(args.ids.read_text(encoding="utf-8-sig")))
     print(import_day(args.db,sessions,weather))
 
 

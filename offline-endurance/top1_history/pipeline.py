@@ -121,6 +121,7 @@ def forecast(laps, records, *, as_of, temp_c=None, rh_pct=None, apply_weather=Tr
             return round(pred[k]/1000,3) if pred[k] is not None else None
         predictions.append(dict(data=s["event_id"][-10:],etap=key[0],kierowca=s["driver"],gokart=s["kart"],
                tempo_s=sec("pace_ms"),korekta_s=sec("correction_ms"),tor_s=sec("common_ms"),
+               efekt_kierowcy_s=sec("driver_effect_ms"),efekt_gokarta_s=sec("kart_effect_ms"),
                kierowca_s=sec("driver_ms"),gokart_s=sec("kart_ms"),MAE_s=sec("uncertainty_ms"),
                tryb=pred["mode"],stinty=combos[key]))
         combos[key]=0

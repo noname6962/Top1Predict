@@ -417,7 +417,12 @@ class WeatherDialog(QDialog):
         root.addWidget(self.status)
         self.tabs = QTabWidget()
         self.predictions = make_table(["Kierowca", "Gokart", "Tempo (s/okr.)", "Korekta (s/okr.)",
-                                       "Tryb", "Stinty", "Data", "Etap", "MAE (s)"])
+                                       "Tryb", "Stinty", "Data", "Etap", "MAE (s)",
+                                       "Efekt kierowcy (s)", "Efekt gokarta (s)",
+                                       "Pogoda · tor (s)", "Pogoda · kierowca (s)", "Pogoda · gokart (s)"])
+        self.predictions.setToolTip("Ujemny efekt oznacza szybsze tempo w grupie porównawczej. "
+                                    "Efekt indywidualny wymaga co najmniej dwóch różnych par. "
+                                    "Korekta pogodowa jest już wliczona w tempo.")
         self.predictions.enable_filters()
         self.predictions.sortedByUser.connect(self.predictions.apply_filters)
         self.summary = make_table(["Sesja", "Okrążenia", "Z pogodą", "Czyste", "Osobno"])
@@ -498,7 +503,8 @@ class WeatherDialog(QDialog):
                             tryb=labels.get(row.get("tryb"), row.get("tryb"))) for row in data["predictions"]]
         for table, rows, keys in (
             (self.predictions, predictions, ("kierowca", "gokart", "tempo_s", "korekta_s", "tryb",
-                                             "stinty", "data", "etap", "MAE_s")),
+                                             "stinty", "data", "etap", "MAE_s", "efekt_kierowcy_s",
+                                             "efekt_gokarta_s", "tor_s", "kierowca_s", "gokart_s")),
             (self.summary, data["summary"], ("sesja", "okrążenia", "pogoda", "czyste", "osobno")),
             (self.hourly, data["hourly"], ("godzina", "temp_c", "rh_pct", "źródło")),
         ):
