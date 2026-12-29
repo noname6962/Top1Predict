@@ -1153,29 +1153,51 @@ def prior_backup(heat, practices, races):
 
 
 
+@st.cache_resource(show_spinner=False)
+def history_modules():
+    """Refresh only stale analysis code on a hot Community Cloud update.
+
+    The RaceFacer monitor must keep running, including its archived heats.
+    """
+    import importlib
+    from top1_history import meteo, pipeline
+    from analysis_core import weather_model
+    if not hasattr(meteo, "STATION_URL"):
+        importlib.invalidate_caches()
+        importlib.reload(meteo)
+        importlib.reload(weather_model)
+        importlib.reload(pipeline)
+    if not hasattr(meteo, "STATION_URL"):
+        raise ImportError("Weather update pending")
+    return meteo, pipeline
+
+
 @st.cache_data(show_spinner=False, max_entries=2, ttl=3600)
 def archived_forecast(packet):
     from datetime import timezone
-    from top1_history.meteo import weather28
     from top1_history.round28 import archived_sessions
-    from top1_history.pipeline import forecast
+    meteo, pipeline = history_modules()
     sessions = archived_sessions(json.loads(packet))
     laps = [dict(l, **{k:s[k] for k in ("name","event_id","session_id","started_at","stage")})
             for s in sessions for l in s["laps"]]
-    return forecast(laps, weather28(), as_of=datetime.now(timezone.utc))
+    return pipeline.forecast(laps, meteo.weather28(), as_of=datetime.now(timezone.utc))
 
 
 def render_weather(heats):
     import os
     from dataclasses import asdict
     from datetime import timezone
-    from top1_history.meteo import STATION_URL, by_hour, weather28
     with st.expander("Pogoda i prognozy · 28 grudnia"):
+        try:
+            meteo, _ = history_modules()
+        except (ImportError, OSError):
+            st.info("Trwa aktualizacja danych pogodowych. Pomiar czasu działa niezależnie.")
+            return
         st.caption("Stacja Wrocław II · temperatura i wilgotność na zewnątrz. Brak pomiaru w hali.")
         table([{"Godz. PL":t.strftime("%H:%M"), "°C":w["temp_c"], "Wilg. %":w["rh_pct"]}
-               for w in by_hour(weather28(),datetime.now(timezone.utc)).values()
+               for w in meteo.by_hour(meteo.weather28(),datetime.now(timezone.utc)).values()
                if 12 <= (t:=datetime.fromisoformat(w["valid_at"]).astimezone(POLAND)).hour <= 17])
-        st.link_button("Obserwacje stacji · CustomWeather", STATION_URL)
+        st.link_button("Obserwacje stacji · CustomWeather", meteo.STATION_URL)
         st.caption("Brakujące godziny uzupełnia model Open-Meteo (open-meteo.com).")
         if not st.checkbox("Pokaż prognozy z kopii rundy", key="show_weather_predictions"):
             return
@@ -1201,7 +1223,7 @@ def render_weather(heats):
         rows = [r for r in result["predictions"] if r["etap"]==("race" if stage=="Wyścig" else "practice")]
         table([{"Kierowca":r["kierowca"], "Kart":r["gokart"], "Tempo s":r["tempo_s"],
                 "Pogoda s":r["korekta_s"], "Stinty":r["stinty"],
-                "Efekt kierowcy s":r["efekt_kierowcy_s"], "Efekt gokarta s":r["efekt_gokarta_s"]}
+                "Efekt kierowcy s":r.get("efekt_kierowcy_s"), "Efekt gokarta s":r.get("efekt_gokarta_s")}
                for r in sorted(rows,key=lambda x:x["tempo_s"])])
         st.caption("Wartość ujemna oznacza szybsze tempo w grupie porównawczej. "
                    "Efekt kierowcy wymaga przesiadki, a efekt gokarta co najmniej dwóch kierowców.")
